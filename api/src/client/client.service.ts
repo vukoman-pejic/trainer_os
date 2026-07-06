@@ -137,23 +137,23 @@ export class ClientService {
     };
   }
 
-  private getNextWeekRange() {
-    const today = DateTime.now().setZone(APP_TIME_ZONE);
-
-    const weekStart = today
-      .startOf('week')
-      .plus({ weeks: 1 })
-      .startOf('day');
-
-    const weekEnd = weekStart
-      .plus({ days: 6 })
-      .endOf('day');
-
-    return {
-      weekStart: weekStart.toUTC().toJSDate(),
-      weekEnd: weekEnd.toUTC().toJSDate(),
-    };
-  }
+//   private getNextWeekRange() {
+//     const today = DateTime.now().setZone(APP_TIME_ZONE);
+//
+//     const weekStart = today
+//       .startOf('week')
+//       .plus({ weeks: 1 })
+//       .startOf('day');
+//
+//     const weekEnd = weekStart
+//       .plus({ days: 6 })
+//       .endOf('day');
+//
+//     return {
+//       weekStart: weekStart.toUTC().toJSDate(),
+//       weekEnd: weekEnd.toUTC().toJSDate(),
+//     };
+//   }
 
   private isInsideRange(
     date: Date,
@@ -763,6 +763,26 @@ export class ClientService {
 
     await this.prisma.$transaction(
       async (tx) => {
+        const slotCapacityBeforeCancel =
+          this.getSlotCapacity(booking.startAt);
+
+        const activeBookingsBeforeCancel =
+          await tx.booking.count({
+            where: {
+              startAt: booking.startAt,
+              status: {
+                in: [
+                  BookingStatus.CONFIRMED,
+                  BookingStatus.RESCHEDULED,
+                ],
+              },
+            },
+          });
+
+        const wasFullBeforeCancel =
+          activeBookingsBeforeCancel >=
+          slotCapacityBeforeCancel;
+
         await tx.booking.update({
           where: {
             id: booking.id,
@@ -786,6 +806,7 @@ export class ClientService {
             active: true,
           },
         });
+
         await this.notifyTrainer(
           tx,
           booking.client.trainerId,
@@ -793,11 +814,14 @@ export class ClientService {
           'Session Cancelled',
           `${booking.client.user.firstName} ${booking.client.user.lastName} cancelled a session on ${this.formatBelgradeDateTime(booking.startAt)}`
         );
-        await this.notifyAvailableSlot(
-          tx,
-          booking.startAt,
-          profile.id
-        );
+
+        if (wasFullBeforeCancel) {
+          await this.notifyAvailableSlot(
+            tx,
+            booking.startAt,
+            profile.id
+          );
+        }
       }
     );
 
@@ -885,6 +909,26 @@ export class ClientService {
           }
 
           const oldStartAt = booking.startAt;
+
+          const oldSlotCapacityBeforeReschedule =
+            this.getSlotCapacity(oldStartAt);
+
+          const activeBookingsBeforeReschedule =
+            await tx.booking.count({
+              where: {
+                startAt: oldStartAt,
+                status: {
+                  in: [
+                    BookingStatus.CONFIRMED,
+                    BookingStatus.RESCHEDULED,
+                  ],
+                },
+              },
+            });
+
+          const wasOldSlotFullBeforeReschedule =
+            activeBookingsBeforeReschedule >=
+            oldSlotCapacityBeforeReschedule;
 
           const now = new Date();
 
@@ -1063,11 +1107,13 @@ export class ClientService {
             `${booking.client.user.firstName} ${booking.client.user.lastName} rescheduled from ${this.formatBelgradeDateTime(oldStartAt)} to ${this.formatBelgradeDateTime(newStartAt)}`
           );
 
-          await this.notifyAvailableSlot(
-            tx,
-            oldStartAt,
-            profile.id
-          );
+          if (wasOldSlotFullBeforeReschedule) {
+            await this.notifyAvailableSlot(
+              tx,
+              oldStartAt,
+              profile.id
+            );
+          }
 
           return updatedBooking;
         },

@@ -94,11 +94,12 @@ export class BookingsService {
   private async validateBookingRules(
     clientId: string,
     startAt: Date,
-    ignoreBookingId?: string
+    ignoreBookingId?: string,
+    allowPastBooking = false
   ) {
     const now = new Date();
 
-    if (startAt <= now) {
+    if (!allowPastBooking && startAt <= now) {
       throw new BadRequestException(
         'Cannot create booking in the past'
       );
@@ -212,7 +213,9 @@ export class BookingsService {
 
     await this.validateBookingRules(
       dto.clientId,
-      startAt
+      startAt,
+      undefined,
+      true
     );
 
     return this.prisma.$transaction(async (tx) => {
@@ -377,7 +380,8 @@ export class BookingsService {
     await this.validateBookingRules(
       booking.clientId,
       startAt,
-      booking.id
+      booking.id,
+      true
     );
 
     return this.prisma.$transaction(
