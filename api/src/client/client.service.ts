@@ -277,6 +277,11 @@ export class ClientService {
         },
         include: {
           workoutTemplate: true,
+          workoutLog: {
+            include: {
+              exercises: true,
+            },
+          },
         },
         orderBy: {
           startAt: 'asc',
@@ -299,6 +304,11 @@ export class ClientService {
         },
         include: {
           workoutTemplate: true,
+          workoutLog: {
+            include: {
+              exercises: true,
+            },
+          },
         },
         orderBy: {
           startAt: 'desc',

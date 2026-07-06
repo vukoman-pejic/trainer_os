@@ -18,6 +18,16 @@ type Session = {
   startAt: string;
   status: string;
   workoutTemplate?: Workout | null;
+  workoutLog?: {
+    notes?: string | null;
+    exercises: {
+      id: string;
+      name: string;
+      weight?: number | null;
+      reps?: number | null;
+      notes?: string | null;
+    }[];
+  } | null;
 };
 
 type SessionsResponse = {
@@ -152,11 +162,73 @@ export default function ClientSessionsPage() {
                     {formatDate(session.startAt)}
                   </p>
 
-                  <p className="mt-3 break-words text-sm leading-relaxed text-violet-300">
-                    {session.workoutTemplate
-                      ? `${session.workoutTemplate.name} (${session.workoutTemplate.type})`
-                      : 'No workout assigned'}
-                  </p>
+                  <div className="mt-3">
+                    {session.workoutTemplate ? (
+                      <p className="break-words text-sm leading-relaxed text-violet-300">
+                        {session.workoutTemplate.name} (
+                        {session.workoutTemplate.type})
+                      </p>
+                    ) : (
+                      <p className="break-words text-sm leading-relaxed text-slate-500">
+                        No workout assigned
+                      </p>
+                    )}
+                  </div>
+
+                  {session.workoutLog?.exercises?.length ? (
+                    <div className="mt-4 rounded-xl border border-green-500/20 bg-green-500/5 p-3">
+                      <p className="mb-3 text-sm font-semibold text-green-400">
+                        Workout Results
+                      </p>
+
+                      <div className="space-y-2">
+                        {session.workoutLog.exercises.map(
+                          (exercise) => (
+                            <div
+                              key={exercise.id}
+                              className="rounded-lg border border-white/10 bg-black/20 p-3"
+                            >
+                              <p className="text-sm font-medium text-slate-200">
+                                {exercise.name}
+                              </p>
+
+                              <p className="mt-1 text-sm text-slate-400">
+                                {exercise.weight
+                                  ? `${exercise.weight} kg`
+                                  : 'No weight'}
+                                {' • '}
+                                {exercise.reps
+                                  ? `${exercise.reps} reps`
+                                  : 'No reps'}
+                              </p>
+
+                              {exercise.notes && (
+                                <p className="mt-2 text-xs text-slate-500">
+                                  {exercise.notes}
+                                </p>
+                              )}
+                            </div>
+                          )
+                        )}
+                      </div>
+
+                      {session.workoutLog.notes && (
+                        <div className="mt-3 rounded-lg border border-white/10 bg-black/20 p-3">
+                          <p className="text-xs font-medium text-slate-400">
+                            Notes
+                          </p>
+
+                          <p className="mt-1 text-sm text-slate-300">
+                            {session.workoutLog.notes}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="mt-4 text-sm text-slate-500">
+                      No results recorded yet
+                    </p>
+                  )}
                 </div>
               ))
             )}

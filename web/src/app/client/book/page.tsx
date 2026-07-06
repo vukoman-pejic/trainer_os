@@ -222,6 +222,16 @@ export default function ClientBookPage() {
       return date.weekday !== 7;
     });
 
+  const selectedPeriodBookingsCount =
+    visibleDays.reduce((total, day) => {
+      const bookingsForDay =
+        day.slots.filter(
+          (slot) => slot.bookedByClient
+        ).length;
+
+      return total + bookingsForDay;
+    }, 0);
+
   const canGoPrevious = weekOffset > 0;
 
   const canGoNext =
@@ -242,10 +252,7 @@ export default function ClientBookPage() {
 
         <p className="mt-2 text-sm text-slate-400 md:text-base">
           Booked in selected period:{' '}
-          {
-            availability.clientBookingsThisWeek
-          }
-          /3
+          {selectedPeriodBookingsCount}/3
         </p>
       </div>
 

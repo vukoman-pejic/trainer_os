@@ -430,16 +430,13 @@ export class BookingsService {
 
   async assignWorkout(
     bookingId: string,
-    trainerId: string,
+    _trainerId: string,
     workoutTemplateId?: string | null
   ) {
     const booking =
-      await this.prisma.booking.findFirst({
+      await this.prisma.booking.findUnique({
         where: {
           id: bookingId,
-          client: {
-            trainerId,
-          },
         },
         include: {
           workoutTemplate: true,
@@ -467,10 +464,9 @@ export class BookingsService {
     }
 
     const workout =
-      await this.prisma.workoutTemplate.findFirst({
+      await this.prisma.workoutTemplate.findUnique({
         where: {
           id: workoutTemplateId,
-          trainerId,
         },
       });
 
@@ -515,10 +511,10 @@ export class BookingsService {
 
     if (
       workout.type === 'HERCULES' &&
-      herculesCount >= 1
+      herculesCount >= 2
     ) {
       throw new BadRequestException(
-        'Only 1 Hercules workout allowed in this slot'
+        'Only 2 Hercules workout allowed in this slot'
       );
     }
 

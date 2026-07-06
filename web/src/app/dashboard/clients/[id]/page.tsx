@@ -208,12 +208,13 @@ export default function ClientDetailsPage() {
       string
     > = {};
 
-    clientData.upcomingSessions.forEach(
-      (booking: any) => {
-        initialSelections[booking.id] =
-          booking.workoutTemplate?.id || '';
-      }
-    );
+    [
+      ...clientData.upcomingSessions,
+      ...clientData.pastSessions,
+    ].forEach((booking: any) => {
+      initialSelections[booking.id] =
+        booking.workoutTemplate?.id || '';
+    });
 
     setSelectedWorkouts(initialSelections);
   }
@@ -378,16 +379,23 @@ export default function ClientDetailsPage() {
   function openWorkoutLogModal(
     booking: Booking
   ) {
+    if (!booking.workoutTemplate) {
+      alert(
+        'Assign a workout before recording results.'
+      );
+      return;
+    }
+
     const exercises =
-      booking.workoutTemplate?.content
-        ?.split('\n')
+      booking.workoutTemplate.content
+        .split('\n')
         .map((line) => line.trim())
         .filter(Boolean)
         .map((exercise) => ({
           name: exercise,
           weight: '',
           reps: '',
-        })) ?? [];
+        }));
 
     setSelectedBookingForLog(booking);
     setExerciseLogs(exercises);
@@ -977,6 +985,50 @@ export default function ClientDetailsPage() {
                           No workout assigned
                         </p>
                       )}
+
+                      <div className="mt-4 space-y-3">
+                        <select
+                          value={
+                            selectedWorkouts[booking.id] || ''
+                          }
+                          onChange={(e) =>
+                            setSelectedWorkouts((prev) => ({
+                              ...prev,
+                              [booking.id]: e.target.value,
+                            }))
+                          }
+                          className="w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3"
+                        >
+                          <option value="">
+                            No workout
+                          </option>
+
+                          {workouts.map((workout) => (
+                            <option
+                              key={workout.id}
+                              value={workout.id}
+                            >
+                              {workout.name} ({workout.type})
+                            </option>
+                          ))}
+                        </select>
+
+                        <Button
+                          size="default"
+                          className="w-full"
+                          disabled={
+                            workoutSavingId === booking.id
+                          }
+                          onClick={() =>
+                            assignWorkout(booking.id)
+                          }
+                        >
+                          {workoutSavingId === booking.id
+                            ? 'Saving...'
+                            : 'Save Workout'}
+                        </Button>
+                      </div>
+
                       {booking.workoutLog?.exercises?.length ? (
                         <div className="mt-4 rounded-xl border border-green-500/20 p-3">
                           <p className="mb-2 text-sm font-semibold text-green-400">
@@ -1000,7 +1052,7 @@ export default function ClientDetailsPage() {
                             )
                           )}
                         </div>
-                      ) : (
+                      ) : booking.workoutTemplate ? (
                         <Button
                           className="mt-4 w-full sm:w-auto"
                           onClick={() =>
@@ -1009,6 +1061,10 @@ export default function ClientDetailsPage() {
                         >
                           Record Results
                         </Button>
+                      ) : (
+                        <p className="mt-4 text-sm text-slate-500">
+                          Assign a workout before recording results.
+                        </p>
                       )}
                     </div>
                   ))
