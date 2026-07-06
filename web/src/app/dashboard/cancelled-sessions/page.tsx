@@ -12,6 +12,7 @@ type CancelledSession = {
   id: string;
   startAt: string;
   cancelledAt: string;
+  cancelledBy?: 'CLIENT' | 'TRAINER' | null;
   cancellationReason?: string | null;
   workoutTemplate?: {
     id: string;
@@ -69,6 +70,20 @@ export default function CancelledSessionsPage() {
     })
       .setZone(APP_TIME_ZONE)
       .toFormat('dd.MM.yyyy. HH:mm');
+  }
+
+  function formatCancelledBy(
+    cancelledBy?: 'CLIENT' | 'TRAINER' | null
+  ) {
+    if (cancelledBy === 'CLIENT') {
+      return 'Client';
+    }
+
+    if (cancelledBy === 'TRAINER') {
+      return 'Trainer';
+    }
+
+    return 'Unknown';
   }
 
   useEffect(() => {
@@ -158,6 +173,23 @@ export default function CancelledSessionsPage() {
                       {formatDate(
                         session.cancelledAt
                       )}
+                    </p>
+
+                    <p className="break-words">
+                      <span className="text-slate-500">
+                        Cancelled by:
+                      </span>{' '}
+                      <span
+                        className={
+                          session.cancelledBy === 'TRAINER'
+                            ? 'text-violet-300'
+                            : session.cancelledBy === 'CLIENT'
+                            ? 'text-amber-300'
+                            : 'text-slate-300'
+                        }
+                      >
+                        {formatCancelledBy(session.cancelledBy)}
+                      </span>
                     </p>
 
                     {session.workoutTemplate && (

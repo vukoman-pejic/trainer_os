@@ -286,24 +286,18 @@ export class BookingsService {
       );
     }
 
-    const now = new Date();
-    const isFutureBooking =
-      booking.startAt > now;
-
     return this.prisma.$transaction(async (tx) => {
-      if (isFutureBooking) {
-        await tx.clientPackage.update({
-          where: {
-            id: booking.clientPackageId,
+      await tx.clientPackage.update({
+        where: {
+          id: booking.clientPackageId,
+        },
+        data: {
+          remainingSessions: {
+            increment: 1,
           },
-          data: {
-            remainingSessions:
-              booking.clientPackage
-                .remainingSessions + 1,
-            active: true,
-          },
-        });
-      }
+          active: true,
+        },
+      });
 
       await this.notifyClient(
         tx,
