@@ -68,10 +68,8 @@ export default function ClientBookPage() {
   const [processing, setProcessing] =
     useState(false);
 
-  const [activeTab, setActiveTab] =
-    useState<'current' | 'next'>(
-      'next'
-    );
+  const [weekOffset, setWeekOffset] =
+    useState(0);
 
   const [popupMode, setPopupMode] =
     useState<PopupMode>('book');
@@ -212,23 +210,22 @@ export default function ClientBookPage() {
     );
   }
 
-  const currentWeek =
-    availability.days.slice(0, 7);
+  const weekStartIndex = weekOffset * 7;
 
-  const nextWeek =
-    availability.days.slice(7, 14);
+  const visibleDays = availability.days
+    .slice(weekStartIndex, weekStartIndex + 7)
+    .filter((day) => {
+      const date = DateTime.fromISO(day.date, {
+        zone: APP_TIME_ZONE,
+      });
 
-  const visibleDays = (
-    activeTab === 'current'
-      ? currentWeek
-      : nextWeek
-  ).filter((day) => {
-    const date = DateTime.fromISO(day.date, {
-      zone: APP_TIME_ZONE,
+      return date.weekday !== 7;
     });
 
-    return date.weekday !== 7;
-  });
+  const canGoPrevious = weekOffset > 0;
+
+  const canGoNext =
+    weekStartIndex + 7 < availability.days.length;
 
   return (
     <ClientLayout>
@@ -238,13 +235,13 @@ export default function ClientBookPage() {
         </h1>
 
         <p className="mt-2 text-sm leading-relaxed text-slate-400 md:text-base">
-          Bookings are available only for
-          next week. Existing bookings can
-          be managed anytime.
+          Bookings are available from 24 hours
+          in advance. You can browse available
+          slots up to 60 days ahead.
         </p>
 
         <p className="mt-2 text-sm text-slate-400 md:text-base">
-          Booked next week:{' '}
+          Booked in selected period:{' '}
           {
             availability.clientBookingsThisWeek
           }
@@ -252,32 +249,34 @@ export default function ClientBookPage() {
         </p>
       </div>
 
-      <div className="mb-6 grid grid-cols-2 gap-3 sm:flex">
-        <button
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <Button
+          variant="ghost"
+          disabled={!canGoPrevious}
           onClick={() =>
-            setActiveTab('current')
+            setWeekOffset((current) =>
+              Math.max(0, current - 1)
+            )
           }
-          className={`rounded-xl px-4 py-3 text-sm transition md:px-5 md:text-base ${
-            activeTab === 'current'
-              ? 'bg-white/10 text-white'
-              : 'bg-black/20 text-slate-400 hover:bg-white/5'
-          }`}
         >
-          Current Week
-        </button>
+          Previous Week
+        </Button>
 
-        <button
+        <p className="text-center text-sm text-slate-400">
+          Week {weekOffset + 1}
+        </p>
+
+        <Button
+          variant="ghost"
+          disabled={!canGoNext}
           onClick={() =>
-            setActiveTab('next')
+            setWeekOffset((current) =>
+              current + 1
+            )
           }
-          className={`rounded-xl px-4 py-3 text-sm transition md:px-5 md:text-base ${
-            activeTab === 'next'
-              ? 'bg-white/10 text-white'
-              : 'bg-black/20 text-slate-400 hover:bg-white/5'
-          }`}
         >
           Next Week
-        </button>
+        </Button>
       </div>
 
       <div>

@@ -119,19 +119,21 @@ export class ClientService {
   }
 
   private getAvailabilityRange() {
-    const today = DateTime.now().setZone(APP_TIME_ZONE);
+    const now = DateTime.now().setZone(APP_TIME_ZONE);
 
-    const currentWeekStart = today
-      .startOf('week')
-      .startOf('day');
+    const rangeStart = now.startOf('day');
 
-    const nextWeekEnd = currentWeekStart
-      .plus({ days: 13 })
+    const rangeEnd = now
+      .plus({ days: 60 })
       .endOf('day');
 
+    const minBookAt = now.plus({ hours: 24 });
+
     return {
-      currentWeekStart: currentWeekStart.toUTC().toJSDate(),
-      nextWeekEnd: nextWeekEnd.toUTC().toJSDate(),
+      rangeStart: rangeStart.toUTC().toJSDate(),
+      rangeEnd: rangeEnd.toUTC().toJSDate(),
+      minBookAt: minBookAt.toUTC().toJSDate(),
+      rangeStartBelgrade: rangeStart,
     };
   }
 
@@ -381,12 +383,11 @@ export class ClientService {
     }
 
     const {
-      currentWeekStart,
-      nextWeekEnd,
+      rangeStart,
+      rangeEnd,
+      minBookAt,
+      rangeStartBelgrade,
     } = this.getAvailabilityRange();
-
-    const { weekStart, weekEnd } =
-      this.getNextWeekRange();
 
     const bookings =
       await this.prisma.booking.findMany({
@@ -398,8 +399,8 @@ export class ClientService {
             ],
           },
           startAt: {
-            gte: currentWeekStart,
-            lte: nextWeekEnd,
+            gte: rangeStart,
+            lte: rangeEnd,
           },
         },
         select: {
@@ -409,15 +410,10 @@ export class ClientService {
         },
       });
 
-    const currentWeekStartBelgrade =
-      DateTime.fromJSDate(currentWeekStart, {
-        zone: 'utc',
-      }).setZone(APP_TIME_ZONE);
-
     const days = Array.from(
-      { length: 14 },
+      { length: 60 },
       (_, dayIndex) => {
-        const dayDate = currentWeekStartBelgrade
+        const dayDate = rangeStartBelgrade
           .plus({ days: dayIndex })
           .toFormat('yyyy-MM-dd');
 
@@ -462,7 +458,7 @@ export class ClientService {
               clientBookingId:
                 clientBooking?.id || null,
               isBookable:
-                startAt >= weekStart,
+                startAt >= minBookAt,
             };
           }),
         };
@@ -473,13 +469,13 @@ export class ClientService {
       bookings.filter(
         (booking) =>
           booking.clientId === profile.id &&
-          booking.startAt >= weekStart &&
-          booking.startAt <= weekEnd
+          booking.startAt >= rangeStart &&
+          booking.startAt <= rangeEnd
       ).length;
 
     return {
-      weekStart: currentWeekStart,
-      weekEnd: nextWeekEnd,
+      weekStart: rangeStart,
+      weekEnd: rangeEnd,
       maxBookingsPerWeek: 3,
       clientBookingsThisWeek,
       days,
@@ -496,20 +492,37 @@ export class ClientService {
 
     this.validateSlot(startAt);
 
-    const { weekStart, weekEnd } =
-      this.getNextWeekRange();
+    const minBookAt = DateTime.now()
+      .setZone(APP_TIME_ZONE)
+      .plus({ hours: 24 })
+      .toUTC()
+      .toJSDate();
 
-    if (
-      !this.isInsideRange(
-        startAt,
-        weekStart,
-        weekEnd
-      )
-    ) {
+    if (startAt < minBookAt) {
       throw new BadRequestException(
-        'You can only book sessions for next week'
+        'You can only book sessions at least 24 hours in advance'
       );
     }
+
+    const bookingWeekStart = DateTime.fromJSDate(
+      startAt,
+      { zone: 'utc' }
+    )
+      .setZone(APP_TIME_ZONE)
+      .startOf('week')
+      .startOf('day')
+      .toUTC()
+      .toJSDate();
+
+    const bookingWeekEnd = DateTime.fromJSDate(
+      startAt,
+      { zone: 'utc' }
+    )
+      .setZone(APP_TIME_ZONE)
+      .endOf('week')
+      .endOf('day')
+      .toUTC()
+      .toJSDate();
 
     try {
       return await this.prisma.$transaction(
@@ -577,8 +590,8 @@ export class ClientService {
                   ],
                 },
                 startAt: {
-                  gte: weekStart,
-                  lte: weekEnd,
+                  gte: bookingWeekStart,
+                  lte: bookingWeekEnd,
                 },
               },
             });
