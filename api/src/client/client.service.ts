@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -8,7 +9,7 @@ import {
   BookingStatus,
   Prisma,
   PaymentStatus,
-  NotificationType
+  NotificationType,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { DateTime } from 'luxon';
@@ -17,6 +18,8 @@ const APP_TIME_ZONE = 'Europe/Belgrade';
 
 @Injectable()
 export class ClientService {
+  private readonly logger = new Logger(ClientService.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
   private readonly slots = [
@@ -75,46 +78,20 @@ export class ClientService {
     const day = belgradeDate.weekday % 7;
 
     if (day === 0) {
-      throw new BadRequestException(
-        'Studio is closed on Sundays'
-      );
+      throw new BadRequestException('Studio is closed on Sundays');
     }
 
     const hour = belgradeDate.hour;
     const minutes = belgradeDate.minute;
 
-    const weekdayHours = [
-      8,
-      9,
-      10,
-      11,
-      16,
-      17,
-      18,
-      19,
-      20,
-      21,
-    ];
+    const weekdayHours = [8, 9, 10, 11, 16, 17, 18, 19, 20, 21];
 
-    const saturdayHours = [
-      8,
-      9,
-      10,
-      11,
-    ];
+    const saturdayHours = [8, 9, 10, 11];
 
-    const allowedHours =
-      day === 6
-        ? saturdayHours
-        : weekdayHours;
+    const allowedHours = day === 6 ? saturdayHours : weekdayHours;
 
-    if (
-      minutes !== 0 ||
-      !allowedHours.includes(hour)
-    ) {
-      throw new BadRequestException(
-        'Invalid training slot'
-      );
+    if (minutes !== 0 || !allowedHours.includes(hour)) {
+      throw new BadRequestException('Invalid training slot');
     }
   }
 
@@ -123,9 +100,7 @@ export class ClientService {
 
     const rangeStart = now.startOf('day');
 
-    const rangeEnd = now
-      .plus({ days: 60 })
-      .endOf('day');
+    const rangeEnd = now.plus({ days: 60 }).endOf('day');
 
     const minBookAt = now.plus({ hours: 24 });
 
@@ -137,109 +112,75 @@ export class ClientService {
     };
   }
 
-//   private getNextWeekRange() {
-//     const today = DateTime.now().setZone(APP_TIME_ZONE);
-//
-//     const weekStart = today
-//       .startOf('week')
-//       .plus({ weeks: 1 })
-//       .startOf('day');
-//
-//     const weekEnd = weekStart
-//       .plus({ days: 6 })
-//       .endOf('day');
-//
-//     return {
-//       weekStart: weekStart.toUTC().toJSDate(),
-//       weekEnd: weekEnd.toUTC().toJSDate(),
-//     };
-//   }
-
-  private isInsideRange(
-    date: Date,
-    start: Date,
-    end: Date
-  ) {
+  private isInsideRange(date: Date, start: Date, end: Date) {
     return date >= start && date <= end;
   }
 
   async getDashboard(userId: string) {
     const now = new Date();
 
-    const profile =
-      await this.prisma.clientProfile.findUnique({
-        where: {
-          userId,
-        },
-        include: {
-          user: true,
-          trainer: true,
-          clientPackages: {
-            where: {
-              active: true,
-            },
-            include: {
-              package: true,
-            },
+    const profile = await this.prisma.clientProfile.findUnique({
+      where: {
+        userId,
+      },
+      include: {
+        user: true,
+        trainer: true,
+        clientPackages: {
+          where: {
+            active: true,
+          },
+          include: {
+            package: true,
           },
         },
-      });
+      },
+    });
 
     if (!profile) {
-      throw new NotFoundException(
-        'Client not found'
-      );
+      throw new NotFoundException('Client not found');
     }
 
-    const nextSession =
-      await this.prisma.booking.findFirst({
-        where: {
-          clientId: profile.id,
-          status: {
-            in: [
-              BookingStatus.CONFIRMED,
-              BookingStatus.RESCHEDULED,
-            ],
-          },
-          endAt: {
-            gt: now,
-          },
+    const nextSession = await this.prisma.booking.findFirst({
+      where: {
+        clientId: profile.id,
+        status: {
+          in: [BookingStatus.CONFIRMED, BookingStatus.RESCHEDULED],
         },
-        include: {
-          workoutTemplate: true,
+        endAt: {
+          gt: now,
         },
-        orderBy: {
-          startAt: 'asc',
-        },
-      });
+      },
+      include: {
+        workoutTemplate: true,
+      },
+      orderBy: {
+        startAt: 'asc',
+      },
+    });
 
-    const recentPastSessions =
-      await this.prisma.booking.findMany({
-        where: {
-          clientId: profile.id,
-          status: {
-            in: [
-              BookingStatus.CONFIRMED,
-              BookingStatus.RESCHEDULED,
-            ],
-          },
-          endAt: {
-            lt: now,
-          },
+    const recentPastSessions = await this.prisma.booking.findMany({
+      where: {
+        clientId: profile.id,
+        status: {
+          in: [BookingStatus.CONFIRMED, BookingStatus.RESCHEDULED],
         },
-        include: {
-          workoutTemplate: true,
+        endAt: {
+          lt: now,
         },
-        orderBy: {
-          startAt: 'desc',
-        },
-        take: 3,
-      });
+      },
+      include: {
+        workoutTemplate: true,
+      },
+      orderBy: {
+        startAt: 'desc',
+      },
+      take: 3,
+    });
 
     return {
       profile,
-      activePackage:
-        profile.clientPackages[0] || null,
+      activePackage: profile.clientPackages[0] || null,
       nextSession,
       recentPastSessions,
     };
@@ -248,72 +189,61 @@ export class ClientService {
   async getSessions(userId: string) {
     const now = new Date();
 
-    const profile =
-      await this.prisma.clientProfile.findUnique({
-        where: {
-          userId,
-        },
-      });
+    const profile = await this.prisma.clientProfile.findUnique({
+      where: {
+        userId,
+      },
+    });
 
     if (!profile) {
-      throw new NotFoundException(
-        'Client not found'
-      );
+      throw new NotFoundException('Client not found');
     }
 
-    const upcomingSessions =
-      await this.prisma.booking.findMany({
-        where: {
-          clientId: profile.id,
-          status: {
-            in: [
-              BookingStatus.CONFIRMED,
-              BookingStatus.RESCHEDULED,
-            ],
-          },
-          endAt: {
-            gt: now,
-          },
+    const upcomingSessions = await this.prisma.booking.findMany({
+      where: {
+        clientId: profile.id,
+        status: {
+          in: [BookingStatus.CONFIRMED, BookingStatus.RESCHEDULED],
         },
-        include: {
-          workoutTemplate: true,
-          workoutLog: {
-            include: {
-              exercises: true,
-            },
+        endAt: {
+          gt: now,
+        },
+      },
+      include: {
+        workoutTemplate: true,
+        workoutLog: {
+          include: {
+            exercises: true,
           },
         },
-        orderBy: {
-          startAt: 'asc',
-        },
-      });
+      },
+      orderBy: {
+        startAt: 'asc',
+      },
+    });
 
-    const pastSessions =
-      await this.prisma.booking.findMany({
-        where: {
-          clientId: profile.id,
-          status: {
-            in: [
-              BookingStatus.CONFIRMED,
-              BookingStatus.RESCHEDULED,
-            ],
-          },
-          endAt: {
-            lt: now,
-          },
+    const pastSessions = await this.prisma.booking.findMany({
+      where: {
+        clientId: profile.id,
+        status: {
+          in: [BookingStatus.CONFIRMED, BookingStatus.RESCHEDULED],
         },
-        include: {
-          workoutTemplate: true,
-          workoutLog: {
-            include: {
-              exercises: true,
-            },
+        endAt: {
+          lt: now,
+        },
+      },
+      include: {
+        workoutTemplate: true,
+        workoutLog: {
+          include: {
+            exercises: true,
           },
         },
-        orderBy: {
-          startAt: 'desc',
-        },
-      });
+      },
+      orderBy: {
+        startAt: 'desc',
+      },
+    });
 
     return {
       upcomingSessions,
@@ -339,19 +269,16 @@ export class ClientService {
       phone?: string;
       goals?: string;
       injuries?: string;
-    }
+    },
   ) {
-    const profile =
-      await this.prisma.clientProfile.findUnique({
-        where: {
-          userId,
-        },
-      });
+    const profile = await this.prisma.clientProfile.findUnique({
+      where: {
+        userId,
+      },
+    });
 
     if (!profile) {
-      throw new NotFoundException(
-        'Client not found'
-      );
+      throw new NotFoundException('Client not found');
     }
 
     await this.prisma.user.update({
@@ -379,109 +306,81 @@ export class ClientService {
   }
 
   async getAvailability(userId: string) {
-    const profile =
-      await this.prisma.clientProfile.findUnique({
-        where: {
-          userId,
-        },
-      });
+    const profile = await this.prisma.clientProfile.findUnique({
+      where: {
+        userId,
+      },
+    });
 
     if (!profile) {
-      throw new NotFoundException(
-        'Client not found'
-      );
+      throw new NotFoundException('Client not found');
     }
 
-    const {
-      rangeStart,
-      rangeEnd,
-      minBookAt,
-      rangeStartBelgrade,
-    } = this.getAvailabilityRange();
+    const { rangeStart, rangeEnd, minBookAt, rangeStartBelgrade } =
+      this.getAvailabilityRange();
 
-    const bookings =
-      await this.prisma.booking.findMany({
-        where: {
-          status: {
-            in: [
-              BookingStatus.CONFIRMED,
-              BookingStatus.RESCHEDULED,
-            ],
-          },
-          startAt: {
-            gte: rangeStart,
-            lte: rangeEnd,
-          },
+    const bookings = await this.prisma.booking.findMany({
+      where: {
+        status: {
+          in: [BookingStatus.CONFIRMED, BookingStatus.RESCHEDULED],
         },
-        select: {
-          id: true,
-          clientId: true,
-          startAt: true,
+        startAt: {
+          gte: rangeStart,
+          lte: rangeEnd,
         },
-      });
+      },
+      select: {
+        id: true,
+        clientId: true,
+        startAt: true,
+      },
+    });
 
-    const days = Array.from(
-      { length: 60 },
-      (_, dayIndex) => {
-        const dayDate = rangeStartBelgrade
-          .plus({ days: dayIndex })
-          .toFormat('yyyy-MM-dd');
+    const days = Array.from({ length: 60 }, (_, dayIndex) => {
+      const dayDate = rangeStartBelgrade
+        .plus({ days: dayIndex })
+        .toFormat('yyyy-MM-dd');
 
-        return {
-          date: dayDate,
-          slots: this.slots.map((slot) => {
-            const startAt =
-              this.createBelgradeDate(dayDate, slot);
+      return {
+        date: dayDate,
+        slots: this.slots.map((slot) => {
+          const startAt = this.createBelgradeDate(dayDate, slot);
 
-            const capacity =
-              this.getSlotCapacity(startAt);
+          const capacity = this.getSlotCapacity(startAt);
 
-            const slotBookings =
-              bookings.filter(
-                (booking) =>
-                  booking.startAt.getTime() ===
-                  startAt.getTime()
-              );
+          const slotBookings = bookings.filter(
+            (booking) => booking.startAt.getTime() === startAt.getTime(),
+          );
 
-            const bookedCount =
-              slotBookings.length;
+          const bookedCount = slotBookings.length;
 
-            const clientBooking =
-              slotBookings.find(
-                (booking) =>
-                  booking.clientId === profile.id
-              );
+          const clientBooking = slotBookings.find(
+            (booking) => booking.clientId === profile.id,
+          );
 
-            const bookedByClient =
-              !!clientBooking;
+          const bookedByClient = !!clientBooking;
 
-            return {
-              startAt,
-              time: slot,
-              capacity,
-              bookedCount,
-              availableCount:
-                capacity - bookedCount,
-              isFull:
-                bookedCount >= capacity,
-              bookedByClient,
-              clientBookingId:
-                clientBooking?.id || null,
-              isBookable:
-                startAt >= minBookAt,
-            };
-          }),
-        };
-      }
-    );
+          return {
+            startAt,
+            time: slot,
+            capacity,
+            bookedCount,
+            availableCount: capacity - bookedCount,
+            isFull: bookedCount >= capacity,
+            bookedByClient,
+            clientBookingId: clientBooking?.id || null,
+            isBookable: startAt >= minBookAt,
+          };
+        }),
+      };
+    });
 
-    const clientBookingsThisWeek =
-      bookings.filter(
-        (booking) =>
-          booking.clientId === profile.id &&
-          booking.startAt >= rangeStart &&
-          booking.startAt <= rangeEnd
-      ).length;
+    const clientBookingsThisWeek = bookings.filter(
+      (booking) =>
+        booking.clientId === profile.id &&
+        booking.startAt >= rangeStart &&
+        booking.startAt <= rangeEnd,
+    ).length;
 
     return {
       weekStart: rangeStart,
@@ -492,10 +391,7 @@ export class ClientService {
     };
   }
 
-  async bookSession(
-    userId: string,
-    startAtIso: string
-  ) {
+  async bookSession(userId: string, startAtIso: string) {
     const startAt = new Date(startAtIso);
     const endAt = new Date(startAt);
     endAt.setHours(endAt.getHours() + 1);
@@ -510,24 +406,18 @@ export class ClientService {
 
     if (startAt < minBookAt) {
       throw new BadRequestException(
-        'You can only book sessions at least 24 hours in advance'
+        'You can only book sessions at least 24 hours in advance',
       );
     }
 
-    const bookingWeekStart = DateTime.fromJSDate(
-      startAt,
-      { zone: 'utc' }
-    )
+    const bookingWeekStart = DateTime.fromJSDate(startAt, { zone: 'utc' })
       .setZone(APP_TIME_ZONE)
       .startOf('week')
       .startOf('day')
       .toUTC()
       .toJSDate();
 
-    const bookingWeekEnd = DateTime.fromJSDate(
-      startAt,
-      { zone: 'utc' }
-    )
+    const bookingWeekEnd = DateTime.fromJSDate(startAt, { zone: 'utc' })
       .setZone(APP_TIME_ZONE)
       .endOf('week')
       .endOf('day')
@@ -537,143 +427,111 @@ export class ClientService {
     try {
       return await this.prisma.$transaction(
         async (tx) => {
-          const profile =
-            await tx.clientProfile.findUnique({
-              where: {
-                userId,
-              },
-              include: {
-                user: true,
-              },
-            });
+          const profile = await tx.clientProfile.findUnique({
+            where: {
+              userId,
+            },
+            include: {
+              user: true,
+            },
+          });
 
           if (!profile) {
-            throw new NotFoundException(
-              'Client not found'
-            );
+            throw new NotFoundException('Client not found');
           }
 
-          const activePackage =
-            await tx.clientPackage.findFirst({
-              where: {
-                clientId: profile.id,
-                active: true,
-              },
-              include: {
-                package: true,
-              },
-            });
+          const activePackage = await tx.clientPackage.findFirst({
+            where: {
+              clientId: profile.id,
+              active: true,
+            },
+            include: {
+              package: true,
+            },
+          });
 
           if (!activePackage) {
-            throw new BadRequestException(
-              'No active package'
-            );
+            throw new BadRequestException('No active package');
           }
 
           if (
             this.isIndividualOnlySlot(startAt) &&
-            !this.isIndividualPackage(
-              activePackage.package.name
-            )
+            !this.isIndividualPackage(activePackage.package.name)
           ) {
             throw new BadRequestException(
-              'This slot is available only for individual packages'
+              'This slot is available only for individual packages',
             );
           }
 
-          if (
-            activePackage.remainingSessions <= 0
-          ) {
-            throw new BadRequestException(
-              'No remaining sessions'
-            );
+          if (activePackage.remainingSessions <= 0) {
+            throw new BadRequestException('No remaining sessions');
           }
 
-          const clientBookingsThisWeek =
-            await tx.booking.count({
-              where: {
-                clientId: profile.id,
-                status: {
-                  in: [
-                    BookingStatus.CONFIRMED,
-                    BookingStatus.RESCHEDULED,
-                  ],
-                },
-                startAt: {
-                  gte: bookingWeekStart,
-                  lte: bookingWeekEnd,
-                },
+          const clientBookingsThisWeek = await tx.booking.count({
+            where: {
+              clientId: profile.id,
+              status: {
+                in: [BookingStatus.CONFIRMED, BookingStatus.RESCHEDULED],
               },
-            });
+              startAt: {
+                gte: bookingWeekStart,
+                lte: bookingWeekEnd,
+              },
+            },
+          });
 
           if (clientBookingsThisWeek >= 3) {
             throw new BadRequestException(
-              'Maximum 3 bookings per week allowed'
+              'Maximum 3 bookings per week allowed',
             );
           }
 
-          const existingClientSlot =
-            await tx.booking.findFirst({
-              where: {
-                clientId: profile.id,
-                startAt,
-                status: {
-                  in: [
-                    BookingStatus.CONFIRMED,
-                    BookingStatus.RESCHEDULED,
-                  ],
-                },
+          const existingClientSlot = await tx.booking.findFirst({
+            where: {
+              clientId: profile.id,
+              startAt,
+              status: {
+                in: [BookingStatus.CONFIRMED, BookingStatus.RESCHEDULED],
               },
-            });
+            },
+          });
 
           if (existingClientSlot) {
-            throw new BadRequestException(
-              'You already booked this slot'
-            );
+            throw new BadRequestException('You already booked this slot');
           }
 
-          const capacity =
-            this.getSlotCapacity(startAt);
+          const capacity = this.getSlotCapacity(startAt);
 
-          const bookingsCount =
-            await tx.booking.count({
-              where: {
-                startAt,
-                status: {
-                  in: [
-                    BookingStatus.CONFIRMED,
-                    BookingStatus.RESCHEDULED,
-                  ],
-                },
+          const bookingsCount = await tx.booking.count({
+            where: {
+              startAt,
+              status: {
+                in: [BookingStatus.CONFIRMED, BookingStatus.RESCHEDULED],
               },
-            });
+            },
+          });
 
           if (bookingsCount >= capacity) {
-            throw new BadRequestException(
-              'Selected slot is full'
-            );
+            throw new BadRequestException('Selected slot is full');
           }
 
-          const booking =
-            await tx.booking.create({
-              data: {
-                clientId: profile.id,
-                clientPackageId:
-                  activePackage.id,
-                startAt,
-                endAt,
-                status:
-                  BookingStatus.CONFIRMED,
-                createdBy: ActorType.CLIENT,
-              },
-            });
+          const booking = await tx.booking.create({
+            data: {
+              clientId: profile.id,
+              clientPackageId: activePackage.id,
+              startAt,
+              endAt,
+              status: BookingStatus.CONFIRMED,
+              createdBy: ActorType.CLIENT,
+            },
+          });
 
           await this.notifyTrainer(
             tx,
             profile.trainerId,
             NotificationType.CLIENT_BOOKED,
             'New Session Booked',
-            `${profile.user.firstName} ${profile.user.lastName} booked a session at ${this.formatBelgradeDateTime(startAt)}`
+            `${profile.user.firstName} ${profile.user.lastName} booked a session at ${this.formatBelgradeDateTime(startAt)}`,
           );
 
           await tx.clientPackage.update({
@@ -681,28 +539,21 @@ export class ClientService {
               id: activePackage.id,
             },
             data: {
-              remainingSessions:
-                activePackage.remainingSessions -
-                1,
-              active:
-                activePackage.remainingSessions -
-                  1 >
-                0,
+              remainingSessions: activePackage.remainingSessions - 1,
+              active: activePackage.remainingSessions - 1 > 0,
             },
           });
 
           return booking;
         },
         {
-          isolationLevel:
-            Prisma.TransactionIsolationLevel
-              .Serializable,
-        }
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        },
       );
     } catch (error: any) {
       if (error.code === 'P2034') {
         throw new BadRequestException(
-          'This slot was just booked. Please choose another one.'
+          'This slot was just booked. Please choose another one.',
         );
       }
 
@@ -710,96 +561,72 @@ export class ClientService {
     }
   }
 
-  async cancelBooking(
-    userId: string,
-    bookingId: string
-  ) {
-    const profile =
-      await this.prisma.clientProfile.findUnique({
-        where: {
-          userId,
-        },
-      });
+  async cancelBooking(userId: string, bookingId: string) {
+    const profile = await this.prisma.clientProfile.findUnique({
+      where: {
+        userId,
+      },
+    });
 
     if (!profile) {
-      throw new NotFoundException(
-        'Client not found'
-      );
+      throw new NotFoundException('Client not found');
     }
 
-    const booking =
-      await this.prisma.booking.findFirst({
-        where: {
-          id: bookingId,
-          clientId: profile.id,
-          status: {
-            in: [
-              BookingStatus.CONFIRMED,
-              BookingStatus.RESCHEDULED,
-            ],
+    const booking = await this.prisma.booking.findFirst({
+      where: {
+        id: bookingId,
+        clientId: profile.id,
+        status: {
+          in: [BookingStatus.CONFIRMED, BookingStatus.RESCHEDULED],
+        },
+      },
+      include: {
+        clientPackage: true,
+        client: {
+          include: {
+            user: true,
+            trainer: true,
           },
         },
-        include: {
-          clientPackage: true,
-          client: {
-            include: {
-              user: true,
-              trainer: true,
-            },
-          },
-        },
-      });
+      },
+    });
 
     if (!booking) {
-      throw new NotFoundException(
-        'Booking not found'
-      );
+      throw new NotFoundException('Booking not found');
     }
 
     const now = new Date();
 
-    const diffMs =
-      booking.startAt.getTime() -
-      now.getTime();
+    const diffMs = booking.startAt.getTime() - now.getTime();
 
-    const diffHours =
-      diffMs / (1000 * 60 * 60);
+    const diffHours = diffMs / (1000 * 60 * 60);
 
     if (diffHours < 24) {
       throw new BadRequestException(
-        'Bookings can only be cancelled at least 24 hours before the session'
+        'Bookings can only be cancelled at least 24 hours before the session',
       );
     }
 
-    await this.prisma.$transaction(
+    // Transakcija vraca samo flag: da li je termin bio pun pre otkazivanja
+    const wasFullBeforeCancel = await this.prisma.$transaction(
       async (tx) => {
-        const slotCapacityBeforeCancel =
-          this.getSlotCapacity(booking.startAt);
+        const slotCapacityBeforeCancel = this.getSlotCapacity(booking.startAt);
 
-        const activeBookingsBeforeCancel =
-          await tx.booking.count({
-            where: {
-              startAt: booking.startAt,
-              status: {
-                in: [
-                  BookingStatus.CONFIRMED,
-                  BookingStatus.RESCHEDULED,
-                ],
-              },
+        const activeBookingsBeforeCancel = await tx.booking.count({
+          where: {
+            startAt: booking.startAt,
+            status: {
+              in: [BookingStatus.CONFIRMED, BookingStatus.RESCHEDULED],
             },
-          });
-
-        const wasFullBeforeCancel =
-          activeBookingsBeforeCancel >=
-          slotCapacityBeforeCancel;
+          },
+        });
 
         await tx.booking.update({
           where: {
             id: booking.id,
           },
           data: {
-            status:
-              BookingStatus.CANCELLED,
+            status: BookingStatus.CANCELLED,
             cancelledAt: new Date(),
             cancelledBy: ActorType.CLIENT,
           },
@@ -810,9 +637,7 @@ export class ClientService {
             id: booking.clientPackage.id,
           },
           data: {
-            remainingSessions:
-              booking.clientPackage
-                .remainingSessions + 1,
+            remainingSessions: booking.clientPackage.remainingSessions + 1,
             active: true,
           },
         });
@@ -822,18 +647,22 @@ export class ClientService {
           booking.client.trainerId,
           NotificationType.CLIENT_CANCELLED,
           'Session Cancelled',
-          `${booking.client.user.firstName} ${booking.client.user.lastName} cancelled a session on ${this.formatBelgradeDateTime(booking.startAt)}`
+          `${booking.client.user.firstName} ${booking.client.user.lastName} cancelled a session on ${this.formatBelgradeDateTime(booking.startAt)}`,
         );
 
-        if (wasFullBeforeCancel) {
-          await this.notifyAvailableSlot(
-            tx,
-            booking.startAt,
-            profile.id
-          );
-        }
-      }
+        return activeBookingsBeforeCancel >= slotCapacityBeforeCancel;
+      },
+      { maxWait: 10000, timeout: 15000 },
     );
+
+    // Posle commit-a: greska u notifikaciji ne sme da obori uspesan cancel
+    if (wasFullBeforeCancel) {
+      try {
+        await this.notifyAvailableSlot(booking.startAt, profile.id);
+      } catch (e) {
+        this.logger.error('notifyAvailableSlot failed', e as any);
+      }
+    }
 
     return {
       success: true,
@@ -843,78 +672,68 @@ export class ClientService {
   async rescheduleBooking(
     userId: string,
     bookingId: string,
-    newStartAtIso: string
+    newStartAtIso: string,
   ) {
-    const newStartAt = new Date(
-      newStartAtIso
-    );
+    const newStartAt = new Date(newStartAtIso);
 
-    const newEndAt = new Date(
-      newStartAt
-    );
+    const newEndAt = new Date(newStartAt);
 
-    newEndAt.setHours(
-      newEndAt.getHours() + 1
-    );
+    newEndAt.setHours(newEndAt.getHours() + 1);
 
     this.validateSlot(newStartAt);
 
+    let txResult: {
+      result: any;
+      notifyOldSlot: boolean;
+      oldStartAt?: Date;
+      profileId?: string;
+    };
+
     try {
-      return await this.prisma.$transaction(
+      txResult = await this.prisma.$transaction(
         async (tx) => {
-          const profile =
-            await tx.clientProfile.findUnique({
-              where: {
-                userId,
-              },
-            });
+          const profile = await tx.clientProfile.findUnique({
+            where: {
+              userId,
+            },
+          });
 
           if (!profile) {
-            throw new NotFoundException(
-              'Client not found'
-            );
+            throw new NotFoundException('Client not found');
           }
 
-          const booking =
-            await tx.booking.findFirst({
-              where: {
-                id: bookingId,
-                clientId: profile.id,
-                status: {
-                  in: [
-                    BookingStatus.CONFIRMED,
-                    BookingStatus.RESCHEDULED,
-                  ],
+          const booking = await tx.booking.findFirst({
+            where: {
+              id: bookingId,
+              clientId: profile.id,
+              status: {
+                in: [BookingStatus.CONFIRMED, BookingStatus.RESCHEDULED],
+              },
+            },
+            include: {
+              client: {
+                include: {
+                  user: true,
                 },
               },
-              include: {
-                client: {
-                  include: {
-                    user: true,
-                  },
-                },
-                clientPackage: {
-                  include: {
-                    package: true,
-                  },
+              clientPackage: {
+                include: {
+                  package: true,
                 },
               },
-            });
+            },
+          });
 
           if (!booking) {
-            throw new NotFoundException(
-              'Booking not found'
-            );
+            throw new NotFoundException('Booking not found');
           }
 
           if (
             this.isIndividualOnlySlot(newStartAt) &&
-            !this.isIndividualPackage(
-              booking.clientPackage.package.name
-            )
+            !this.isIndividualPackage(booking.clientPackage.package.name)
           ) {
             throw new BadRequestException(
-              'This slot is available only for individual packages'
+              'This slot is available only for individual packages',
             );
           }
 
@@ -923,144 +742,91 @@ export class ClientService {
           const oldSlotCapacityBeforeReschedule =
             this.getSlotCapacity(oldStartAt);
 
-          const activeBookingsBeforeReschedule =
-            await tx.booking.count({
-              where: {
-                startAt: oldStartAt,
-                status: {
-                  in: [
-                    BookingStatus.CONFIRMED,
-                    BookingStatus.RESCHEDULED,
-                  ],
-                },
+          const activeBookingsBeforeReschedule = await tx.booking.count({
+            where: {
+              startAt: oldStartAt,
+              status: {
+                in: [BookingStatus.CONFIRMED, BookingStatus.RESCHEDULED],
               },
-            });
+            },
+          });
 
           const wasOldSlotFullBeforeReschedule =
-            activeBookingsBeforeReschedule >=
-            oldSlotCapacityBeforeReschedule;
+            activeBookingsBeforeReschedule >= oldSlotCapacityBeforeReschedule;
 
           const now = new Date();
 
-          const diffMs =
-            booking.startAt.getTime() -
-            now.getTime();
+          const diffMs = booking.startAt.getTime() - now.getTime();
 
-          const diffHours =
-            diffMs / (1000 * 60 * 60);
+          const diffHours = diffMs / (1000 * 60 * 60);
 
           if (diffHours < 3) {
             throw new BadRequestException(
-              'Bookings can only be rescheduled at least 3 hours before the session'
+              'Bookings can only be rescheduled at least 3 hours before the session',
             );
           }
 
-          const originalWeekStart =
-            new Date(booking.startAt);
+          const originalWeekStart = new Date(booking.startAt);
 
-          const originalDay =
-            originalWeekStart.getDay();
+          const originalDay = originalWeekStart.getDay();
 
-          const mondayOffset =
-            originalDay === 0
-              ? -6
-              : 1 - originalDay;
+          const mondayOffset = originalDay === 0 ? -6 : 1 - originalDay;
 
-          originalWeekStart.setDate(
-            originalWeekStart.getDate() +
-              mondayOffset
-          );
+          originalWeekStart.setDate(originalWeekStart.getDate() + mondayOffset);
 
-          originalWeekStart.setHours(
-            0,
-            0,
-            0,
-            0
-          );
+          originalWeekStart.setHours(0, 0, 0, 0);
 
-          const originalWeekEnd =
-            new Date(originalWeekStart);
+          const originalWeekEnd = new Date(originalWeekStart);
 
-          originalWeekEnd.setDate(
-            originalWeekStart.getDate() + 6
-          );
+          originalWeekEnd.setDate(originalWeekStart.getDate() + 6);
 
-          originalWeekEnd.setHours(
-            23,
-            59,
-            59,
-            999
-          );
+          originalWeekEnd.setHours(23, 59, 59, 999);
 
           if (
-            !this.isInsideRange(
-              newStartAt,
-              originalWeekStart,
-              originalWeekEnd
-            )
+            !this.isInsideRange(newStartAt, originalWeekStart, originalWeekEnd)
           ) {
             throw new BadRequestException(
-              'Reschedule is only allowed within the same week'
+              'Reschedule is only allowed within the same week',
             );
           }
 
-          if (
-            newStartAt.getTime() ===
-            booking.startAt.getTime()
-          ) {
-            throw new BadRequestException(
-              'Please select a different slot'
-            );
+          if (newStartAt.getTime() === booking.startAt.getTime()) {
+            throw new BadRequestException('Please select a different slot');
           }
 
-          const existingClientSlot =
-            await tx.booking.findFirst({
-              where: {
-                clientId: profile.id,
-                startAt: newStartAt,
-                status: {
-                  in: [
-                    BookingStatus.CONFIRMED,
-                    BookingStatus.RESCHEDULED,
-                  ],
-                },
-                id: {
-                  not: booking.id,
-                },
+          const existingClientSlot = await tx.booking.findFirst({
+            where: {
+              clientId: profile.id,
+              startAt: newStartAt,
+              status: {
+                in: [BookingStatus.CONFIRMED, BookingStatus.RESCHEDULED],
               },
-            });
+              id: {
+                not: booking.id,
+              },
+            },
+          });
 
           if (existingClientSlot) {
-            throw new BadRequestException(
-              'You already booked this slot'
-            );
+            throw new BadRequestException('You already booked this slot');
           }
 
-          const capacity =
-            this.getSlotCapacity(
-              newStartAt
-            );
+          const capacity = this.getSlotCapacity(newStartAt);
 
-          const bookingsCount =
-            await tx.booking.count({
-              where: {
-                startAt: newStartAt,
-                status: {
-                  in: [
-                    BookingStatus.CONFIRMED,
-                    BookingStatus.RESCHEDULED,
-                  ],
-                },
-                id: {
-                  not: booking.id,
-                },
+          const bookingsCount = await tx.booking.count({
+            where: {
+              startAt: newStartAt,
+              status: {
+                in: [BookingStatus.CONFIRMED, BookingStatus.RESCHEDULED],
               },
-            });
+              id: {
+                not: booking.id,
+              },
+            },
+          });
 
           if (bookingsCount >= capacity) {
-            throw new BadRequestException(
-              'Selected slot is full'
-            );
+            throw new BadRequestException('Selected slot is full');
           }
 
           const requiresApproval =
@@ -1072,8 +838,7 @@ export class ClientService {
                 id: booking.id,
               },
               data: {
-                status:
-                  BookingStatus.PENDING_APPROVAL,
+                status: BookingStatus.PENDING_APPROVAL,
                 requestedStartAt: newStartAt,
                 requestedEndAt: newEndAt,
               },
@@ -1083,202 +848,174 @@ export class ClientService {
               data: {
                 userId: booking.client.trainerId,
                 bookingId: booking.id,
-                type:
-                  NotificationType.LATE_RESCHEDULE_REQUEST,
+                type: NotificationType.LATE_RESCHEDULE_REQUEST,
                 title: 'Late Session Approval',
                 message: `${booking.client.user.firstName} ${booking.client.user.lastName} requested reschedule to ${this.formatBelgradeDateTime(newStartAt)}`,
               },
             });
 
+            // stari slot se ne oslobadja dok trener ne odobri -> nema notifikacije
             return {
-              success: true,
-              pendingApproval: true,
+              result: {
+                success: true,
+                pendingApproval: true,
+              },
+              notifyOldSlot: false,
             };
           }
 
-          const updatedBooking =
-            await tx.booking.update({
-              where: {
-                id: booking.id,
-              },
-              data: {
-                startAt: newStartAt,
-                endAt: newEndAt,
-                status:
-                  BookingStatus.RESCHEDULED,
-              },
-            });
+          const updatedBooking = await tx.booking.update({
+            where: {
+              id: booking.id,
+            },
+            data: {
+              startAt: newStartAt,
+              endAt: newEndAt,
+              status: BookingStatus.RESCHEDULED,
+            },
+          });
 
           await this.notifyTrainer(
             tx,
             booking.client.trainerId,
             NotificationType.CLIENT_RESCHEDULED,
             'Session Rescheduled',
-            `${booking.client.user.firstName} ${booking.client.user.lastName} rescheduled from ${this.formatBelgradeDateTime(oldStartAt)} to ${this.formatBelgradeDateTime(newStartAt)}`
+            `${booking.client.user.firstName} ${booking.client.user.lastName} rescheduled from ${this.formatBelgradeDateTime(oldStartAt)} to ${this.formatBelgradeDateTime(newStartAt)}`,
           );
 
-          if (wasOldSlotFullBeforeReschedule) {
-            await this.notifyAvailableSlot(
-              tx,
-              oldStartAt,
-              profile.id
-            );
-          }
-
-          return updatedBooking;
+          return {
+            result: updatedBooking,
+            notifyOldSlot: wasOldSlotFullBeforeReschedule,
+            oldStartAt,
+            profileId: profile.id,
+          };
         },
         {
-          isolationLevel:
-            Prisma.TransactionIsolationLevel
-              .Serializable,
-        }
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+          maxWait: 10000,
+          timeout: 15000,
+        },
       );
     } catch (error: any) {
       if (error.code === 'P2034') {
         throw new BadRequestException(
-          'This slot was just booked. Please choose another one.'
+          'This slot was just booked. Please choose another one.',
         );
       }
 
       throw error;
     }
+
+    // Posle commit-a: greska u notifikaciji ne sme da obori uspesan reschedule
+    if (txResult.notifyOldSlot && txResult.oldStartAt && txResult.profileId) {
+      try {
+        await this.notifyAvailableSlot(txResult.oldStartAt, txResult.profileId);
+      } catch (e) {
+        this.logger.error('notifyAvailableSlot failed', e as any);
+      }
+    }
+
+    return txResult.result;
   }
 
+  // Vise ne prima `tx`: radi van transakcije, sa 3 upita umesto 2N+1
   private async notifyAvailableSlot(
-    tx: Prisma.TransactionClient,
     freedStartAt: Date,
-    excludingClientId?: string
+    excludingClientId?: string,
   ) {
-    const capacity =
-      this.getSlotCapacity(freedStartAt);
+    const capacity = this.getSlotCapacity(freedStartAt);
 
-    const activeBookings =
-      await tx.booking.count({
-        where: {
-          startAt: freedStartAt,
-          status: {
-            in: [
-              BookingStatus.CONFIRMED,
-              BookingStatus.RESCHEDULED,
-            ],
-          },
+    const activeBookings = await this.prisma.booking.count({
+      where: {
+        startAt: freedStartAt,
+        status: {
+          in: [BookingStatus.CONFIRMED, BookingStatus.RESCHEDULED],
         },
-      });
+      },
+    });
 
     if (activeBookings >= capacity) {
       return;
     }
 
-    const weekStart = new Date(
-      freedStartAt
-    );
+    const weekStart = new Date(freedStartAt);
 
     const day = weekStart.getDay();
 
-    const mondayOffset =
-      day === 0 ? -6 : 1 - day;
+    const mondayOffset = day === 0 ? -6 : 1 - day;
 
-    weekStart.setDate(
-      weekStart.getDate() + mondayOffset
-    );
+    weekStart.setDate(weekStart.getDate() + mondayOffset);
 
     weekStart.setHours(0, 0, 0, 0);
 
     const weekEnd = new Date(weekStart);
 
-    weekEnd.setDate(
-      weekStart.getDate() + 6
-    );
+    weekEnd.setDate(weekStart.getDate() + 6);
 
-    weekEnd.setHours(
-      23,
-      59,
-      59,
-      999
-    );
+    weekEnd.setHours(23, 59, 59, 999);
 
-    const eligibleClients =
-      await tx.clientProfile.findMany({
-        include: {
-          user: true,
-          clientPackages: {
-            where: {
-              paymentStatus:
-                PaymentStatus.PAID,
-              remainingSessions: {
-                gt: 0,
-              },
-            },
+    // 1) samo klijenti sa placenim paketom i preostalim terminima
+    const eligibleClients = await this.prisma.clientProfile.findMany({
+      where: {
+        ...(excludingClientId && { id: { not: excludingClientId } }),
+        clientPackages: {
+          some: {
+            paymentStatus: PaymentStatus.PAID,
+            remainingSessions: { gt: 0 },
           },
         },
-      });
+      },
+      select: { id: true, userId: true },
+    });
 
-    const notifications = [];
-
-    for (const client of eligibleClients) {
-      if (
-        excludingClientId &&
-        client.id === excludingClientId
-      ) {
-        continue;
-      }
-
-      if (
-        client.clientPackages.length === 0
-      ) {
-        continue;
-      }
-
-      const alreadyBooked =
-        await tx.booking.findFirst({
-          where: {
-            clientId: client.id,
-            startAt: freedStartAt,
-            status: {
-              in: [
-                BookingStatus.CONFIRMED,
-                BookingStatus.RESCHEDULED,
-              ],
-            },
-          },
-        });
-
-      if (alreadyBooked) {
-        continue;
-      }
-
-      const weeklyCount =
-        await tx.booking.count({
-          where: {
-            clientId: client.id,
-            startAt: {
-              gte: weekStart,
-              lte: weekEnd,
-            },
-            status: {
-              in: [
-                BookingStatus.CONFIRMED,
-                BookingStatus.RESCHEDULED,
-              ],
-            },
-          },
-        });
-
-      if (weeklyCount >= 3) {
-        continue;
-      }
-
-      notifications.push({
-        userId: client.userId,
-        type:
-          NotificationType.SLOT_AVAILABLE,
-        title: 'Spot Available',
-        message: `A session at ${this.formatBelgradeDateTime(freedStartAt)} just became available.`,
-      });
+    if (eligibleClients.length === 0) {
+      return;
     }
 
+    const clientIds = eligibleClients.map((c) => c.id);
+
+    // 2) ko je vec prijavljen u tom terminu (jedan upit)
+    const alreadyBooked = await this.prisma.booking.findMany({
+      where: {
+        clientId: { in: clientIds },
+        startAt: freedStartAt,
+        status: {
+          in: [BookingStatus.CONFIRMED, BookingStatus.RESCHEDULED],
+        },
+      },
+      select: { clientId: true },
+    });
+
+    const bookedSet = new Set(alreadyBooked.map((b) => b.clientId));
+
+    // 3) broj termina po klijentu u toj nedelji (jedan upit)
+    const weekly = await this.prisma.booking.groupBy({
+      by: ['clientId'],
+      where: {
+        clientId: { in: clientIds },
+        startAt: { gte: weekStart, lte: weekEnd },
+        status: {
+          in: [BookingStatus.CONFIRMED, BookingStatus.RESCHEDULED],
+        },
+      },
+      _count: { _all: true },
+    });
+
+    const weeklyMap = new Map(weekly.map((w) => [w.clientId, w._count._all]));
+
+    const message = `A session at ${this.formatBelgradeDateTime(freedStartAt)} just became available.`;
+
+    const notifications = eligibleClients
+      .filter((c) => !bookedSet.has(c.id) && (weeklyMap.get(c.id) ?? 0) < 3)
+      .map((c) => ({
+        userId: c.userId,
+        type: NotificationType.SLOT_AVAILABLE,
+        title: 'Spot Available',
+        message,
+      }));
+
     if (notifications.length > 0) {
-      await tx.notification.createMany({
+      await this.prisma.notification.createMany({
         data: notifications,
       });
     }
@@ -1296,22 +1033,16 @@ export class ClientService {
     });
   }
 
-  async markNotificationRead(
-    userId: string,
-    notificationId: string
-  ) {
-    const notification =
-      await this.prisma.notification.findFirst({
-        where: {
-          id: notificationId,
-          userId,
-        },
-      });
+  async markNotificationRead(userId: string, notificationId: string) {
+    const notification = await this.prisma.notification.findFirst({
+      where: {
+        id: notificationId,
+        userId,
+      },
+    });
 
     if (!notification) {
-      throw new NotFoundException(
-        'Notification not found'
-      );
+      throw new NotFoundException('Notification not found');
     }
 
     return this.prisma.notification.update({
@@ -1324,9 +1055,7 @@ export class ClientService {
     });
   }
 
-  async markAllNotificationsRead(
-    userId: string
-  ) {
+  async markAllNotificationsRead(userId: string) {
     await this.prisma.notification.updateMany({
       where: {
         userId,
@@ -1347,7 +1076,7 @@ export class ClientService {
     trainerUserId: string,
     type: NotificationType,
     title: string,
-    message: string
+    message: string,
   ) {
     await tx.notification.create({
       data: {
@@ -1371,9 +1100,6 @@ export class ClientService {
   }
 
   private isIndividualPackage(packageName: string) {
-    return [
-      '8 Individual',
-      '12 Individual',
-    ].includes(packageName);
+    return ['8 Individual', '12 Individual'].includes(packageName);
   }
 }
