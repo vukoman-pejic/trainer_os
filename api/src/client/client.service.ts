@@ -16,6 +16,19 @@ import { DateTime } from 'luxon';
 
 const APP_TIME_ZONE = 'Europe/Belgrade';
 
+// Polja korisnika koja smeju da se salju na front (bez passwordHash)
+const safeUserSelect = {
+  id: true,
+  email: true,
+  firstName: true,
+  lastName: true,
+  phone: true,
+  role: true,
+  mustChangePassword: true,
+  createdAt: true,
+  updatedAt: true,
+} satisfies Prisma.UserSelect;
+
 @Injectable()
 export class ClientService {
   private readonly logger = new Logger(ClientService.name);
@@ -23,6 +36,7 @@ export class ClientService {
   constructor(private readonly prisma: PrismaService) {}
 
   private readonly slots = [
+    '07:00',
     '08:00',
     '09:00',
     '10:00',
@@ -65,11 +79,12 @@ export class ClientService {
 
     const isSaturday = day === 6;
 
-    if (!isSaturday && (hour === 9 || hour === 11)) {
-      return 1;
-    }
+    // Individualni termini: svaki dan 07:00, radnim danima 09:00 i 11:00,
+    // subotom 09:00
+    const isIndividualSlot =
+      hour === 7 || (isSaturday ? hour === 9 : hour === 9 || hour === 11);
 
-    return 5;
+    return isIndividualSlot ? 1 : 5;
   }
 
   private validateSlot(startAt: Date) {
@@ -84,9 +99,13 @@ export class ClientService {
     const hour = belgradeDate.hour;
     const minutes = belgradeDate.minute;
 
-    const weekdayHours = [8, 9, 10, 11, 16, 17, 18, 19, 20, 21];
+    // Petkom nema termina u 21h
+    const weekdayHours =
+      day === 5
+        ? [7, 8, 9, 10, 11, 16, 17, 18, 19, 20]
+        : [7, 8, 9, 10, 11, 16, 17, 18, 19, 20, 21];
 
-    const saturdayHours = [8, 9, 10, 11];
+    const saturdayHours = [7, 8, 9, 10, 11];
 
     const allowedHours = day === 6 ? saturdayHours : weekdayHours;
 
@@ -124,8 +143,8 @@ export class ClientService {
         userId,
       },
       include: {
-        user: true,
-        trainer: true,
+        user: { select: safeUserSelect },
+        trainer: { select: safeUserSelect },
         clientPackages: {
           where: {
             active: true,
@@ -257,8 +276,8 @@ export class ClientService {
         userId,
       },
       include: {
-        user: true,
-        trainer: true,
+        user: { select: safeUserSelect },
+        trainer: { select: safeUserSelect },
       },
     });
   }
@@ -299,8 +318,8 @@ export class ClientService {
         injuries: data.injuries,
       },
       include: {
-        user: true,
-        trainer: true,
+        user: { select: safeUserSelect },
+        trainer: { select: safeUserSelect },
       },
     });
   }
@@ -336,42 +355,58 @@ export class ClientService {
       },
     });
 
+    // Blokirani termini (trener ih je oznacio kao zauzete)
+    const blockedSlots = await this.prisma.blockedSlot.findMany({
+      where: {
+        startAt: { gte: rangeStart, lte: rangeEnd },
+      },
+      select: { startAt: true },
+    });
+
+    const blockedSet = new Set(blockedSlots.map((b) => b.startAt.getTime()));
+
     const days = Array.from({ length: 60 }, (_, dayIndex) => {
-      const dayDate = rangeStartBelgrade
-        .plus({ days: dayIndex })
-        .toFormat('yyyy-MM-dd');
+      const dayDateTime = rangeStartBelgrade.plus({ days: dayIndex });
+      const dayDate = dayDateTime.toFormat('yyyy-MM-dd');
+      const isFriday = dayDateTime.weekday === 5;
 
       return {
         date: dayDate,
-        slots: this.slots.map((slot) => {
-          const startAt = this.createBelgradeDate(dayDate, slot);
+        // Petkom nema termina u 21h
+        slots: this.slots
+          .filter((slot) => !(isFriday && slot === '21:00'))
+          .map((slot) => {
+            const startAt = this.createBelgradeDate(dayDate, slot);
 
-          const capacity = this.getSlotCapacity(startAt);
+            const capacity = this.getSlotCapacity(startAt);
 
-          const slotBookings = bookings.filter(
-            (booking) => booking.startAt.getTime() === startAt.getTime(),
-          );
+            const slotBookings = bookings.filter(
+              (booking) => booking.startAt.getTime() === startAt.getTime(),
+            );
 
-          const bookedCount = slotBookings.length;
+            const bookedCount = slotBookings.length;
 
-          const clientBooking = slotBookings.find(
-            (booking) => booking.clientId === profile.id,
-          );
+            const clientBooking = slotBookings.find(
+              (booking) => booking.clientId === profile.id,
+            );
 
-          const bookedByClient = !!clientBooking;
+            const bookedByClient = !!clientBooking;
 
-          return {
-            startAt,
-            time: slot,
-            capacity,
-            bookedCount,
-            availableCount: capacity - bookedCount,
-            isFull: bookedCount >= capacity,
-            bookedByClient,
-            clientBookingId: clientBooking?.id || null,
-            isBookable: startAt >= minBookAt,
-          };
-        }),
+            const isBlocked = blockedSet.has(startAt.getTime());
+
+            return {
+              startAt,
+              time: slot,
+              capacity,
+              bookedCount,
+              availableCount: isBlocked ? 0 : capacity - bookedCount,
+              isFull: isBlocked || bookedCount >= capacity,
+              isBlocked,
+              bookedByClient,
+              clientBookingId: clientBooking?.id || null,
+              isBookable: startAt >= minBookAt,
+            };
+          }),
       };
     });
 
@@ -500,6 +535,14 @@ export class ClientService {
             throw new BadRequestException('You already booked this slot');
           }
 
+          const blockedSlot = await tx.blockedSlot.findUnique({
+            where: { startAt },
+          });
+
+          if (blockedSlot) {
+            throw new BadRequestException('Selected slot is full');
+          }
+
           const capacity = this.getSlotCapacity(startAt);
 
           const bookingsCount = await tx.booking.count({
@@ -621,9 +664,13 @@ export class ClientService {
           },
         });
 
-        await tx.booking.update({
+        // Zastita od dvostrukog otkazivanja: samo jedan zahtev moze da promeni status
+        const cancelled = await tx.booking.updateMany({
           where: {
             id: booking.id,
+            status: {
+              in: [BookingStatus.CONFIRMED, BookingStatus.RESCHEDULED],
+            },
           },
           data: {
             status: BookingStatus.CANCELLED,
@@ -632,12 +679,17 @@ export class ClientService {
           },
         });
 
+        if (cancelled.count !== 1) {
+          throw new BadRequestException('Booking is already cancelled');
+        }
+
+        // Atomicno povecanje: ne koristi vrednost procitanu pre transakcije
         await tx.clientPackage.update({
           where: {
             id: booking.clientPackage.id,
           },
           data: {
-            remainingSessions: booking.clientPackage.remainingSessions + 1,
+            remainingSessions: { increment: 1 },
             active: true,
           },
         });
@@ -811,6 +863,14 @@ export class ClientService {
             throw new BadRequestException('You already booked this slot');
           }
 
+          const blockedSlot = await tx.blockedSlot.findUnique({
+            where: { startAt: newStartAt },
+          });
+
+          if (blockedSlot) {
+            throw new BadRequestException('Selected slot is full');
+          }
+
           const capacity = this.getSlotCapacity(newStartAt);
 
           const bookingsCount = await tx.booking.count({
@@ -923,6 +983,15 @@ export class ClientService {
     freedStartAt: Date,
     excludingClientId?: string,
   ) {
+    // Blokiran termin ostaje zauzet, pa nema obavestenja o slobodnom mestu
+    const blockedSlot = await this.prisma.blockedSlot.findUnique({
+      where: { startAt: freedStartAt },
+    });
+
+    if (blockedSlot) {
+      return;
+    }
+
     const capacity = this.getSlotCapacity(freedStartAt);
 
     const activeBookings = await this.prisma.booking.count({
@@ -1096,7 +1165,7 @@ export class ClientService {
 
     const isSaturday = day === 6;
 
-    return !isSaturday && (hour === 9 || hour === 11);
+    return hour === 7 || (isSaturday ? hour === 9 : hour === 9 || hour === 11);
   }
 
   private isIndividualPackage(packageName: string) {

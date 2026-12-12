@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { Mail, Phone, Plus, User } from 'lucide-react';
+import { Mail, Phone, Plus, Search, User } from 'lucide-react';
 import { TrainerLayout } from '../../../components/layouts/trainer-layout';
 import { Button } from '../../../components/ui/button';
 import { Card } from '../../../components/ui/card';
+import { Input } from '../../../components/ui/input';
 import { apiFetch } from '../../../lib/api';
 import { useAuthGuard } from '../../../hooks/use-auth-guard';
 
@@ -23,6 +24,15 @@ type Client = {
   };
 };
 
+// Pretraga ne razlikuje velika/mala slova ni dijakritike (c, c, s, z, dj)
+function normalize(value: string) {
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'dj');
+}
+
 export default function ClientsPage() {
   const authorized = useAuthGuard({
     requiredRole: 'TRAINER',
@@ -31,6 +41,7 @@ export default function ClientsPage() {
   const [clients, setClients] = useState<Client[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
 
   useEffect(() => {
     if (!authorized) return;
@@ -53,13 +64,24 @@ export default function ClientsPage() {
     return null;
   }
 
+  // Svaka reč iz pretrage mora da se nađe u imenu i prezimenu (bilo kojim redom)
+  const tokens = normalize(search).split(/\s+/).filter(Boolean);
+
+  const filteredClients = clients.filter((client) => {
+    if (tokens.length === 0) return true;
+
+    const fullName = normalize(
+      `${client.user.firstName} ${client.user.lastName}`,
+    );
+
+    return tokens.every((token) => fullName.includes(token));
+  });
+
   return (
     <TrainerLayout>
       <div className="mb-6 flex flex-col gap-4 md:mb-8 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <h1 className="text-3xl font-bold md:text-4xl">
-            Clients
-          </h1>
+          <h1 className="text-3xl font-bold md:text-4xl">Clients</h1>
 
           <p className="mt-2 text-sm leading-relaxed text-slate-400 md:text-base">
             Manage your client base and training progress
@@ -73,6 +95,30 @@ export default function ClientsPage() {
           </Button>
         </Link>
       </div>
+
+      {!loading && !error && clients.length > 0 && (
+        <div className="mb-6">
+          <div className="relative">
+            <Search
+              size={18}
+              className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-500"
+            />
+
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by first or last name..."
+              className="pl-11"
+            />
+          </div>
+
+          {tokens.length > 0 && (
+            <p className="mt-2 text-xs text-slate-500">
+              {filteredClients.length} of {clients.length} clients
+            </p>
+          )}
+        </div>
+      )}
 
       {loading && (
         <Card className="p-6 text-sm text-slate-400 md:p-8 md:text-base">
@@ -88,9 +134,7 @@ export default function ClientsPage() {
 
       {!loading && !error && clients.length === 0 && (
         <Card className="p-6 md:p-8">
-          <h2 className="text-lg font-semibold md:text-xl">
-            No clients yet
-          </h2>
+          <h2 className="text-lg font-semibold md:text-xl">No clients yet</h2>
 
           <p className="mt-2 text-sm leading-relaxed text-slate-400 md:text-base">
             Create your first client to start managing packages and sessions.
@@ -98,13 +142,19 @@ export default function ClientsPage() {
         </Card>
       )}
 
-      {!loading && !error && clients.length > 0 && (
+      {!loading &&
+        !error &&
+        clients.length > 0 &&
+        filteredClients.length === 0 && (
+          <Card className="p-6 text-sm text-slate-400 md:p-8 md:text-base">
+            No clients match &quot;{search}&quot;.
+          </Card>
+        )}
+
+      {!loading && !error && filteredClients.length > 0 && (
         <div className="grid gap-4">
-          {clients.map((client) => (
-            <Link
-              key={client.id}
-              href={`/dashboard/clients/${client.id}`}
-            >
+          {filteredClients.map((client) => (
+            <Link key={client.id} href={`/dashboard/clients/${client.id}`}>
               <Card className="p-5 transition hover:border-violet-500/50 hover:bg-white/[0.07] md:p-6">
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                   <div className="flex min-w-0 items-start gap-4">
@@ -114,28 +164,19 @@ export default function ClientsPage() {
 
                     <div className="min-w-0">
                       <h2 className="break-words text-lg font-semibold md:text-xl">
-                        {client.user.firstName}{' '}
-                        {client.user.lastName}
+                        {client.user.firstName} {client.user.lastName}
                       </h2>
 
                       <div className="mt-3 flex flex-col gap-2 text-sm text-slate-400 sm:flex-row sm:flex-wrap sm:gap-4">
                         <span className="flex min-w-0 items-center gap-2">
-                          <Mail
-                            size={15}
-                            className="shrink-0"
-                          />
+                          <Mail size={15} className="shrink-0" />
 
-                          <span className="break-all">
-                            {client.user.email}
-                          </span>
+                          <span className="break-all">{client.user.email}</span>
                         </span>
 
                         {client.user.phone && (
                           <span className="flex min-w-0 items-center gap-2">
-                            <Phone
-                              size={15}
-                              className="shrink-0"
-                            />
+                            <Phone size={15} className="shrink-0" />
 
                             <span className="break-words">
                               {client.user.phone}

@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -15,6 +16,7 @@ import { BookingsService } from './bookings.service';
 import { CreateBookingDto } from './dto/create-booking.dto';
 import { RescheduleBookingDto } from './dto/reschedule-booking.dto';
 import { AssignWorkoutDto } from './dto/assign-workout.dto';
+import { BlockSlotDto } from './dto/block-slot.dto';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { SaveWorkoutLogDto } from './dto/save-workout-log.dto';
 
@@ -22,13 +24,27 @@ import { SaveWorkoutLogDto } from './dto/save-workout-log.dto';
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(UserRole.TRAINER)
 export class BookingsController {
-  constructor(
-    private readonly bookingsService: BookingsService
-  ) {}
+  constructor(private readonly bookingsService: BookingsService) {}
 
   @Post()
   create(@Body() dto: CreateBookingDto) {
     return this.bookingsService.create(dto);
+  }
+
+  // Blokirani termini (cijeli termin "Full")
+  @Get('blocked-slots')
+  getBlockedSlots() {
+    return this.bookingsService.getBlockedSlots();
+  }
+
+  @Post('blocked-slots')
+  blockSlot(@Body() dto: BlockSlotDto) {
+    return this.bookingsService.blockSlot(dto.startAt);
+  }
+
+  @Delete('blocked-slots/:id')
+  unblockSlot(@Param('id') id: string) {
+    return this.bookingsService.unblockSlot(id);
   }
 
   @Patch(':id/cancel')
@@ -37,26 +53,20 @@ export class BookingsController {
   }
 
   @Patch(':id/reschedule')
-  reschedule(
-    @Param('id') id: string,
-    @Body() dto: RescheduleBookingDto
-  ) {
-    return this.bookingsService.reschedule(
-      id,
-      dto.startAt
-    );
+  reschedule(@Param('id') id: string, @Body() dto: RescheduleBookingDto) {
+    return this.bookingsService.reschedule(id, dto.startAt);
   }
 
   @Patch(':id/workout')
   assignWorkout(
     @CurrentUser() user: any,
     @Param('id') id: string,
-    @Body() dto: AssignWorkoutDto
+    @Body() dto: AssignWorkoutDto,
   ) {
     return this.bookingsService.assignWorkout(
       id,
       user.userId,
-      dto.workoutTemplateId
+      dto.workoutTemplateId,
     );
   }
 
@@ -66,21 +76,13 @@ export class BookingsController {
   }
 
   @Patch(':id/approve-late-reschedule')
-  approveLateReschedule(
-    @Param('id') id: string
-  ) {
-    return this.bookingsService.approveLateReschedule(
-      id
-    );
+  approveLateReschedule(@Param('id') id: string) {
+    return this.bookingsService.approveLateReschedule(id);
   }
 
   @Patch(':id/reject-late-reschedule')
-  rejectLateReschedule(
-    @Param('id') id: string
-  ) {
-    return this.bookingsService.rejectLateReschedule(
-      id
-    );
+  rejectLateReschedule(@Param('id') id: string) {
+    return this.bookingsService.rejectLateReschedule(id);
   }
 
   @Post(':id/workout-log')
@@ -88,9 +90,6 @@ export class BookingsController {
     @Param('id') bookingId: string,
     @Body() dto: SaveWorkoutLogDto,
   ) {
-    return this.bookingsService.saveWorkoutLog(
-      bookingId,
-      dto,
-    );
+    return this.bookingsService.saveWorkoutLog(bookingId, dto);
   }
 }

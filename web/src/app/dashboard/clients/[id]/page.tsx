@@ -8,12 +8,15 @@ import {
   HeartPulse,
   StickyNote,
   Calendar,
+  Pencil,
 } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { useRouter } from 'next/navigation';
 import { TrainerLayout } from '../../../../components/layouts/trainer-layout';
 import { Card } from '../../../../components/ui/card';
+import { Input } from '../../../../components/ui/input';
 import { apiFetch } from '../../../../lib/api';
+import { APP_TIME_ZONE, getSlotOptions, toUtcIso } from '../../../../lib/slots';
 import { useAuthGuard } from '../../../../hooks/use-auth-guard';
 import { Button } from '../../../../components/ui/button';
 import { DateTime } from 'luxon';
@@ -76,29 +79,6 @@ type Booking = {
   } | null;
 };
 
-const SLOT_OPTIONS = [
-  '08:00',
-  '09:00',
-  '10:00',
-  '11:00',
-  '16:00',
-  '17:00',
-  '18:00',
-  '19:00',
-  '20:00',
-  '21:00',
-];
-
-const APP_TIME_ZONE = 'Europe/Belgrade';
-
-function toUtcIso(date: string, time: string) {
-  return DateTime.fromISO(`${date}T${time}`, {
-    zone: APP_TIME_ZONE,
-  })
-    .toUTC()
-    .toISO();
-}
-
 export default function ClientDetailsPage() {
   const authorized = useAuthGuard({
     requiredRole: 'TRAINER',
@@ -115,106 +95,88 @@ export default function ClientDetailsPage() {
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
 
-  const defaultDate =
-    tomorrow.toISOString().split('T')[0];
+  const defaultDate = tomorrow.toISOString().split('T')[0];
 
-  const [client, setClient] =
-    useState<ClientDetails | null>(null);
-  const [packages, setPackages] = useState<
-    PackageOption[]
+  const [client, setClient] = useState<ClientDetails | null>(null);
+  const [packages, setPackages] = useState<PackageOption[]>([]);
+  const [workouts, setWorkouts] = useState<
+    {
+      id: string;
+      name: string;
+      type: 'HERCULES' | 'REFORMER';
+    }[]
   >([]);
-  const [workouts, setWorkouts] =
-    useState<
-      {
-        id: string;
-        name: string;
-        type: 'HERCULES' | 'REFORMER';
-      }[]
-    >([]);
-  const [workoutSavingId, setWorkoutSavingId] =
-    useState<string | null>(null);
-  const [showDeleteConfirm, setShowDeleteConfirm] =
-    useState(false);
-  const [deletingClient, setDeletingClient] =
-    useState(false);
-  const [resettingPassword, setResettingPassword] =
-    useState(false);
-  const [selectedWorkouts, setSelectedWorkouts] =
-    useState<Record<string, string>>({});
-  const [loading, setLoading] =
-    useState(true);
-  const [assigning, setAssigning] =
-    useState(false);
-  const [selectedPackage, setSelectedPackage] =
-    useState<PackageOption | null>(null);
-  const [showAssignConfirm, setShowAssignConfirm] =
-    useState(false);
-  const [bookingLoading, setBookingLoading] =
-    useState(false);
-  const [cancelLoadingId, setCancelLoadingId] =
-    useState<string | null>(null);
-  const [rescheduleBookingId, setRescheduleBookingId] =
-    useState<string | null>(null);
-  const [rescheduleDate, setRescheduleDate] =
-    useState(defaultDate);
-  const [rescheduleTime, setRescheduleTime] =
-    useState('');
-  const [rescheduleLoading, setRescheduleLoading] =
-    useState(false);
-  const [selectedDate, setSelectedDate] =
-    useState(defaultDate);
-  const [selectedTime, setSelectedTime] =
-    useState('');
-  const [error, setError] =
-    useState('');
-  const [showWorkoutLogModal, setShowWorkoutLogModal] =
-    useState(false);
+  const [workoutSavingId, setWorkoutSavingId] = useState<string | null>(null);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deletingClient, setDeletingClient] = useState(false);
+  const [resettingPassword, setResettingPassword] = useState(false);
+  const [selectedWorkouts, setSelectedWorkouts] = useState<
+    Record<string, string>
+  >({});
+  const [loading, setLoading] = useState(true);
+  const [assigning, setAssigning] = useState(false);
+  const [selectedPackage, setSelectedPackage] = useState<PackageOption | null>(
+    null,
+  );
+  const [showAssignConfirm, setShowAssignConfirm] = useState(false);
+  const [bookingLoading, setBookingLoading] = useState(false);
+  const [cancelLoadingId, setCancelLoadingId] = useState<string | null>(null);
+  const [rescheduleBookingId, setRescheduleBookingId] = useState<string | null>(
+    null,
+  );
+  const [rescheduleDate, setRescheduleDate] = useState(defaultDate);
+  const [rescheduleTime, setRescheduleTime] = useState('');
+  const [rescheduleLoading, setRescheduleLoading] = useState(false);
+  const [selectedDate, setSelectedDate] = useState(defaultDate);
+  const [selectedTime, setSelectedTime] = useState('');
+  const [error, setError] = useState('');
+  const [showWorkoutLogModal, setShowWorkoutLogModal] = useState(false);
 
   const [selectedBookingForLog, setSelectedBookingForLog] =
     useState<Booking | null>(null);
 
-  const [exerciseLogs, setExerciseLogs] =
-    useState<
-      {
-        name: string;
-        weight?: string;
-        reps?: string;
-      }[]
-    >([]);
+  const [exerciseLogs, setExerciseLogs] = useState<
+    {
+      name: string;
+      weight?: string;
+      reps?: string;
+    }[]
+  >([]);
 
-  const [workoutLogNotes, setWorkoutLogNotes] =
-    useState('');
+  const [workoutLogNotes, setWorkoutLogNotes] = useState('');
 
-  const [savingWorkoutLog, setSavingWorkoutLog] =
-    useState(false);
+  const [savingWorkoutLog, setSavingWorkoutLog] = useState(false);
+
+  // Izmena imena
+  const [showEditName, setShowEditName] = useState(false);
+  const [editFirstName, setEditFirstName] = useState('');
+  const [editLastName, setEditLastName] = useState('');
+  const [savingName, setSavingName] = useState(false);
+
+  // Izmena paketa i placanja
+  const [changePackageId, setChangePackageId] = useState('');
+  const [showChangeConfirm, setShowChangeConfirm] = useState(false);
+  const [changingPackage, setChangingPackage] = useState(false);
+  const [paymentLoading, setPaymentLoading] = useState(false);
 
   async function loadClientData() {
-    const clientData = await apiFetch(
-      `/clients/${clientId}`
-    );
+    const clientData = await apiFetch(`/clients/${clientId}`);
 
-    const packagesData =
-      await apiFetch('/packages');
+    const packagesData = await apiFetch('/packages');
 
-    const workoutsData =
-      await apiFetch('/workouts');
+    const workoutsData = await apiFetch('/workouts');
 
     setClient(clientData);
     setPackages(packagesData);
     setWorkouts(workoutsData);
 
-    const initialSelections: Record<
-      string,
-      string
-    > = {};
+    const initialSelections: Record<string, string> = {};
 
-    [
-      ...clientData.upcomingSessions,
-      ...clientData.pastSessions,
-    ].forEach((booking: any) => {
-      initialSelections[booking.id] =
-        booking.workoutTemplate?.id || '';
-    });
+    [...clientData.upcomingSessions, ...clientData.pastSessions].forEach(
+      (booking: any) => {
+        initialSelections[booking.id] = booking.workoutTemplate?.id || '';
+      },
+    );
 
     setSelectedWorkouts(initialSelections);
   }
@@ -243,21 +205,88 @@ export default function ClientDetailsPage() {
     }
   }
 
-  async function markPaid(clientPackageId: string) {
+  async function updatePayment(
+    clientPackageId: string,
+    paymentStatus: 'PAID' | 'UNPAID',
+  ) {
+    if (paymentLoading) return;
+
     try {
-      await apiFetch(
-        `/client-packages/${clientPackageId}/payment`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({
-            paymentStatus: 'PAID',
-          }),
-        }
-      );
+      setPaymentLoading(true);
+
+      await apiFetch(`/client-packages/${clientPackageId}/payment`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          paymentStatus,
+        }),
+      });
 
       await loadClientData();
     } catch (err: any) {
       alert(err.message);
+    } finally {
+      setPaymentLoading(false);
+    }
+  }
+
+  async function changePackage() {
+    const current = client?.clientPackages[0];
+
+    if (!current || !changePackageId) return;
+
+    try {
+      setChangingPackage(true);
+
+      await apiFetch(`/client-packages/${current.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          packageId: changePackageId,
+        }),
+      });
+
+      setShowChangeConfirm(false);
+      setChangePackageId('');
+
+      await loadClientData();
+    } catch (err: any) {
+      alert(err.message);
+    } finally {
+      setChangingPackage(false);
+    }
+  }
+
+  function openEditName() {
+    if (!client) return;
+
+    setEditFirstName(client.user.firstName);
+    setEditLastName(client.user.lastName);
+    setShowEditName(true);
+  }
+
+  async function saveName() {
+    if (!editFirstName.trim() || !editLastName.trim()) {
+      alert('First and last name are required');
+      return;
+    }
+
+    try {
+      setSavingName(true);
+
+      await apiFetch(`/clients/${clientId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          firstName: editFirstName.trim(),
+          lastName: editLastName.trim(),
+        }),
+      });
+
+      setShowEditName(false);
+
+      await loadClientData();
+    } catch (err: any) {
+      alert(err.message);
+    } finally {
+      setSavingName(false);
     }
   }
 
@@ -291,18 +320,13 @@ export default function ClientDetailsPage() {
     }
   }
 
-  async function cancelBooking(
-    bookingId: string
-  ) {
+  async function cancelBooking(bookingId: string) {
     try {
       setCancelLoadingId(bookingId);
 
-      await apiFetch(
-        `/bookings/${bookingId}/cancel`,
-        {
-          method: 'PATCH',
-        }
-      );
+      await apiFetch(`/bookings/${bookingId}/cancel`, {
+        method: 'PATCH',
+      });
 
       await loadClientData();
     } catch (err: any) {
@@ -313,11 +337,7 @@ export default function ClientDetailsPage() {
   }
 
   async function rescheduleBooking() {
-    if (
-      !rescheduleBookingId ||
-      !rescheduleDate ||
-      !rescheduleTime
-    ) {
+    if (!rescheduleBookingId || !rescheduleDate || !rescheduleTime) {
       alert('Select date and time');
       return;
     }
@@ -327,15 +347,12 @@ export default function ClientDetailsPage() {
 
       const isoDate = toUtcIso(rescheduleDate, rescheduleTime);
 
-      await apiFetch(
-        `/bookings/${rescheduleBookingId}/reschedule`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({
-            startAt: isoDate,
-          }),
-        }
-      );
+      await apiFetch(`/bookings/${rescheduleBookingId}/reschedule`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          startAt: isoDate,
+        }),
+      });
 
       setRescheduleBookingId(null);
       setRescheduleDate(defaultDate);
@@ -349,24 +366,16 @@ export default function ClientDetailsPage() {
     }
   }
 
-  async function assignWorkout(
-    bookingId: string
-  ) {
+  async function assignWorkout(bookingId: string) {
     try {
       setWorkoutSavingId(bookingId);
 
-      await apiFetch(
-        `/bookings/${bookingId}/workout`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({
-            workoutTemplateId:
-              selectedWorkouts[
-                bookingId
-              ] || null,
-          }),
-        }
-      );
+      await apiFetch(`/bookings/${bookingId}/workout`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          workoutTemplateId: selectedWorkouts[bookingId] || null,
+        }),
+      });
 
       await loadClientData();
     } catch (err: any) {
@@ -376,26 +385,21 @@ export default function ClientDetailsPage() {
     }
   }
 
-  function openWorkoutLogModal(
-    booking: Booking
-  ) {
+  function openWorkoutLogModal(booking: Booking) {
     if (!booking.workoutTemplate) {
-      alert(
-        'Assign a workout before recording results.'
-      );
+      alert('Assign a workout before recording results.');
       return;
     }
 
-    const exercises =
-      booking.workoutTemplate.content
-        .split('\n')
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .map((exercise) => ({
-          name: exercise,
-          weight: '',
-          reps: '',
-        }));
+    const exercises = booking.workoutTemplate.content
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((exercise) => ({
+        name: exercise,
+        weight: '',
+        reps: '',
+      }));
 
     setSelectedBookingForLog(booking);
     setExerciseLogs(exercises);
@@ -409,30 +413,17 @@ export default function ClientDetailsPage() {
     try {
       setSavingWorkoutLog(true);
 
-      await apiFetch(
-        `/bookings/${selectedBookingForLog.id}/workout-log`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            notes: workoutLogNotes,
-            exercises: exerciseLogs.map(
-              (exercise) => ({
-                name: exercise.name,
-                weight: exercise.weight
-                  ? Number(
-                      exercise.weight
-                    )
-                  : undefined,
-                reps: exercise.reps
-                  ? Number(
-                      exercise.reps
-                    )
-                  : undefined,
-              })
-            ),
-          }),
-        }
-      );
+      await apiFetch(`/bookings/${selectedBookingForLog.id}/workout-log`, {
+        method: 'POST',
+        body: JSON.stringify({
+          notes: workoutLogNotes,
+          exercises: exerciseLogs.map((exercise) => ({
+            name: exercise.name,
+            weight: exercise.weight ? Number(exercise.weight) : undefined,
+            reps: exercise.reps ? Number(exercise.reps) : undefined,
+          })),
+        }),
+      });
 
       setShowWorkoutLogModal(false);
 
@@ -448,16 +439,11 @@ export default function ClientDetailsPage() {
     try {
       setResettingPassword(true);
 
-      const data = await apiFetch(
-        `/clients/${clientId}/reset-password`,
-        {
-          method: 'PATCH',
-        }
-      );
+      const data = await apiFetch(`/clients/${clientId}/reset-password`, {
+        method: 'PATCH',
+      });
 
-      alert(
-        `Temporary password: ${data.tempPassword}`
-      );
+      alert(`Temporary password: ${data.tempPassword}`);
     } catch (err: any) {
       alert(err.message);
     } finally {
@@ -469,12 +455,9 @@ export default function ClientDetailsPage() {
     try {
       setDeletingClient(true);
 
-      await apiFetch(
-        `/clients/${clientId}`,
-        {
-          method: 'DELETE',
-        }
-      );
+      await apiFetch(`/clients/${clientId}`, {
+        method: 'DELETE',
+      });
 
       router.push('/dashboard/clients');
     } catch (err: any) {
@@ -512,27 +495,23 @@ export default function ClientDetailsPage() {
     return null;
   }
 
+  const activePackage = client?.clientPackages?.[0] ?? null;
+
+  const targetPackage =
+    packages.find((pkg) => pkg.id === changePackageId) ?? null;
+
   return (
     <TrainerLayout>
-      {loading && (
-        <Card className="p-8 text-slate-400">
-          Loading client...
-        </Card>
-      )}
+      {loading && <Card className="p-8 text-slate-400">Loading client...</Card>}
 
-      {error && (
-        <Card className="p-8 text-red-400">
-          {error}
-        </Card>
-      )}
+      {error && <Card className="p-8 text-red-400">{error}</Card>}
 
       {client && (
         <>
           <div className="mb-6 flex flex-col gap-4 md:mb-8 lg:flex-row lg:items-start lg:justify-between">
             <div>
               <h1 className="break-words text-3xl font-bold md:text-4xl">
-                {client?.user?.firstName}{' '}
-                {client?.user?.lastName}
+                {client?.user?.firstName} {client?.user?.lastName}
               </h1>
 
               <p className="mt-2 text-sm text-slate-400 md:text-base">
@@ -540,23 +519,28 @@ export default function ClientDetailsPage() {
               </p>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:flex">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:flex">
+              <Button
+                variant="ghost"
+                onClick={openEditName}
+                className="w-full lg:w-auto"
+              >
+                <Pencil size={16} />
+                Edit Name
+              </Button>
+
               <Button
                 variant="ghost"
                 disabled={resettingPassword}
                 onClick={resetClientPassword}
                 className="w-full lg:w-auto"
               >
-                {resettingPassword
-                  ? 'Resetting...'
-                  : 'Reset Password'}
+                {resettingPassword ? 'Resetting...' : 'Reset Password'}
               </Button>
 
               <Button
                 variant="ghost"
-                onClick={() =>
-                  setShowDeleteConfirm(true)
-                }
+                onClick={() => setShowDeleteConfirm(true)}
                 className="w-full lg:w-auto"
               >
                 Delete Client
@@ -573,9 +557,7 @@ export default function ClientDetailsPage() {
               <div className="space-y-4 text-slate-300">
                 <div className="flex min-w-0 items-center gap-3">
                   <Mail size={18} className="shrink-0" />
-                  <span className="break-all">
-                    {client.user.email}
-                  </span>
+                  <span className="break-all">{client.user.email}</span>
                 </div>
 
                 <div className="flex min-w-0 items-center gap-3">
@@ -599,9 +581,7 @@ export default function ClientDetailsPage() {
                     Goals
                   </div>
 
-                  <p>
-                    {client.goals || 'No goals set'}
-                  </p>
+                  <p>{client.goals || 'No goals set'}</p>
                 </div>
 
                 <div>
@@ -610,10 +590,7 @@ export default function ClientDetailsPage() {
                     Injuries
                   </div>
 
-                  <p>
-                    {client.injuries ||
-                      'No injuries reported'}
-                  </p>
+                  <p>{client.injuries || 'No injuries reported'}</p>
                 </div>
 
                 <div>
@@ -622,10 +599,7 @@ export default function ClientDetailsPage() {
                     Notes
                   </div>
 
-                  <p>
-                    {client.notes ||
-                      'No notes available'}
-                  </p>
+                  <p>{client.notes || 'No notes available'}</p>
                 </div>
               </div>
             </Card>
@@ -637,53 +611,85 @@ export default function ClientDetailsPage() {
                 Package Management
               </h2>
 
-              {client.clientPackages.length > 0 ? (
-                <div className="space-y-4">
+              {activePackage ? (
+                <div className="space-y-5">
                   <div>
                     <p className="break-words text-xl font-bold md:text-2xl">
-                      {
-                        client.clientPackages[0]
-                          .package.name
-                      }
+                      {activePackage.package.name}
                     </p>
 
                     <p className="mt-2 text-sm text-slate-400 md:text-base">
-                      Remaining sessions:{' '}
-                      {
-                        client.clientPackages[0]
-                          .remainingSessions
-                      }
+                      Remaining sessions: {activePackage.remainingSessions}
                     </p>
 
                     <p className="mt-2 text-sm text-slate-400 md:text-base">
                       Payment:{' '}
-                      {
-                        client.clientPackages[0]
-                          .paymentStatus
-                      }
+                      <span
+                        className={
+                          activePackage.paymentStatus === 'PAID'
+                            ? 'font-semibold text-emerald-400'
+                            : 'font-semibold text-red-400'
+                        }
+                      >
+                        {activePackage.paymentStatus}
+                      </span>
                     </p>
                   </div>
 
-                  {client.clientPackages[0]
-                    .paymentStatus ===
-                    'UNPAID' && (
-                    <Button
-                      onClick={() =>
-                        markPaid(
-                          client.clientPackages[0]
-                            .id
-                        )
-                      }
-                    >
-                      Mark Paid
-                    </Button>
-                  )}
+                  <div>
+                    {activePackage.paymentStatus === 'UNPAID' ? (
+                      <Button
+                        disabled={paymentLoading}
+                        onClick={() => updatePayment(activePackage.id, 'PAID')}
+                      >
+                        {paymentLoading ? 'Saving...' : 'Mark Paid'}
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        disabled={paymentLoading}
+                        onClick={() =>
+                          updatePayment(activePackage.id, 'UNPAID')
+                        }
+                      >
+                        {paymentLoading ? 'Saving...' : 'Mark Unpaid'}
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="border-t border-white/10 pt-5">
+                    <p className="mb-3 text-sm font-medium">Change package</p>
+
+                    <div className="flex flex-col gap-3 sm:flex-row">
+                      <select
+                        value={changePackageId}
+                        onChange={(e) => setChangePackageId(e.target.value)}
+                        className="w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3"
+                      >
+                        <option value="">Select package</option>
+
+                        {packages
+                          .filter((pkg) => pkg.id !== activePackage.package.id)
+                          .map((pkg) => (
+                            <option key={pkg.id} value={pkg.id}>
+                              {pkg.name} ({pkg.sessionCount} sessions)
+                            </option>
+                          ))}
+                      </select>
+
+                      <Button
+                        className="w-full sm:w-auto"
+                        disabled={!changePackageId || changingPackage}
+                        onClick={() => setShowChangeConfirm(true)}
+                      >
+                        Change Package
+                      </Button>
+                    </div>
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-4">
-                  <p className="text-slate-400">
-                    No active package assigned
-                  </p>
+                  <p className="text-slate-400">No active package assigned</p>
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:flex lg:flex-wrap">
                     {packages.map((pkg) => (
@@ -717,32 +723,27 @@ export default function ClientDetailsPage() {
                   type="date"
                   min={todayDate}
                   value={selectedDate}
-                  onChange={(e) =>
-                    setSelectedDate(
-                      e.target.value
-                    )
-                  }
+                  onChange={(e) => {
+                    const value = e.target.value;
+
+                    setSelectedDate(value);
+
+                    if (!getSlotOptions(value).includes(selectedTime)) {
+                      setSelectedTime('');
+                    }
+                  }}
                   className="w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3"
                 />
 
                 <select
                   value={selectedTime}
-                  onChange={(e) =>
-                    setSelectedTime(
-                      e.target.value
-                    )
-                  }
+                  onChange={(e) => setSelectedTime(e.target.value)}
                   className="w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3"
                 >
-                  <option value="">
-                    Select time
-                  </option>
+                  <option value="">Select time</option>
 
-                  {SLOT_OPTIONS.map((slot) => (
-                    <option
-                      key={slot}
-                      value={slot}
-                    >
+                  {getSlotOptions(selectedDate).map((slot) => (
+                    <option key={slot} value={slot}>
                       {slot}
                     </option>
                   ))}
@@ -750,16 +751,12 @@ export default function ClientDetailsPage() {
 
                 <Button
                   disabled={
-                    bookingLoading ||
-                    client.clientPackages.length ===
-                      0
+                    bookingLoading || client.clientPackages.length === 0
                   }
                   onClick={createBooking}
                   className="w-full"
                 >
-                  {bookingLoading
-                    ? 'Booking...'
-                    : 'Book Session'}
+                  {bookingLoading ? 'Booking...' : 'Book Session'}
                 </Button>
               </div>
             </Card>
@@ -771,9 +768,7 @@ export default function ClientDetailsPage() {
 
               <div className="space-y-3">
                 {client.upcomingSessions.length === 0 ? (
-                  <p className="text-slate-400">
-                    No bookings yet
-                  </p>
+                  <p className="text-slate-400">No bookings yet</p>
                 ) : (
                   client.upcomingSessions.map((booking) => (
                     <div
@@ -781,9 +776,7 @@ export default function ClientDetailsPage() {
                       className="rounded-xl border border-white/10 p-4"
                     >
                       <p className="font-semibold">
-                        {formatBookingDate(
-                          booking.startAt
-                        )}
+                        {formatBookingDate(booking.startAt)}
                       </p>
                       {booking.workoutTemplate ? (
                         <p className="mt-2 text-sm text-violet-300">
@@ -798,35 +791,20 @@ export default function ClientDetailsPage() {
 
                       <div className="mt-4 space-y-3">
                         <select
-                          value={
-                            selectedWorkouts[
-                              booking.id
-                            ] || ''
-                          }
+                          value={selectedWorkouts[booking.id] || ''}
                           onChange={(e) =>
-                            setSelectedWorkouts(
-                              (
-                                prev
-                              ) => ({
-                                ...prev,
-                                [booking.id]:
-                                  e.target.value,
-                              })
-                            )
+                            setSelectedWorkouts((prev) => ({
+                              ...prev,
+                              [booking.id]: e.target.value,
+                            }))
                           }
                           className="w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3"
                         >
-                          <option value="">
-                            No workout
-                          </option>
+                          <option value="">No workout</option>
 
                           {workouts.map((workout) => (
-                            <option
-                              key={workout.id}
-                              value={workout.id}
-                            >
-                              {workout.name} (
-                              {workout.type})
+                            <option key={workout.id} value={workout.id}>
+                              {workout.name} ({workout.type})
                             </option>
                           ))}
                         </select>
@@ -834,18 +812,10 @@ export default function ClientDetailsPage() {
                         <Button
                           size="default"
                           className="w-full"
-                          disabled={
-                            workoutSavingId ===
-                            booking.id
-                          }
-                          onClick={() =>
-                            assignWorkout(
-                              booking.id
-                            )
-                          }
+                          disabled={workoutSavingId === booking.id}
+                          onClick={() => assignWorkout(booking.id)}
                         >
-                          {workoutSavingId ===
-                          booking.id
+                          {workoutSavingId === booking.id
                             ? 'Saving...'
                             : 'Save Workout'}
                         </Button>
@@ -857,28 +827,29 @@ export default function ClientDetailsPage() {
                             type="date"
                             min={todayDate}
                             value={rescheduleDate}
-                            onChange={(e) =>
-                              setRescheduleDate(e.target.value)
-                            }
+                            onChange={(e) => {
+                              const value = e.target.value;
+
+                              setRescheduleDate(value);
+
+                              if (
+                                !getSlotOptions(value).includes(rescheduleTime)
+                              ) {
+                                setRescheduleTime('');
+                              }
+                            }}
                             className="w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3"
                           />
 
                           <select
                             value={rescheduleTime}
-                            onChange={(e) =>
-                              setRescheduleTime(e.target.value)
-                            }
+                            onChange={(e) => setRescheduleTime(e.target.value)}
                             className="w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3"
                           >
-                            <option value="">
-                              Select time
-                            </option>
+                            <option value="">Select time</option>
 
-                            {SLOT_OPTIONS.map((slot) => (
-                              <option
-                                key={slot}
-                                value={slot}
-                              >
+                            {getSlotOptions(rescheduleDate).map((slot) => (
+                              <option key={slot} value={slot}>
                                 {slot}
                               </option>
                             ))}
@@ -891,9 +862,7 @@ export default function ClientDetailsPage() {
                               disabled={rescheduleLoading}
                               onClick={rescheduleBooking}
                             >
-                              {rescheduleLoading
-                                ? 'Saving...'
-                                : 'Save'}
+                              {rescheduleLoading ? 'Saving...' : 'Save'}
                             </Button>
 
                             <Button
@@ -921,9 +890,7 @@ export default function ClientDetailsPage() {
                               className="w-full sm:w-auto"
                               variant="ghost"
                               onClick={() => {
-                                setRescheduleBookingId(
-                                  booking.id
-                                );
+                                setRescheduleBookingId(booking.id);
                                 setRescheduleDate(defaultDate);
                               }}
                             >
@@ -934,12 +901,8 @@ export default function ClientDetailsPage() {
                               size="default"
                               className="w-full sm:w-auto"
                               variant="ghost"
-                              disabled={
-                                cancelLoadingId === booking.id
-                              }
-                              onClick={() =>
-                                cancelBooking(booking.id)
-                              }
+                              disabled={cancelLoadingId === booking.id}
+                              onClick={() => cancelBooking(booking.id)}
                             >
                               {cancelLoadingId === booking.id
                                 ? 'Cancelling...'
@@ -960,9 +923,7 @@ export default function ClientDetailsPage() {
 
               <div className="space-y-3">
                 {client.pastSessions.length === 0 ? (
-                  <p className="text-slate-400">
-                    No completed sessions yet
-                  </p>
+                  <p className="text-slate-400">No completed sessions yet</p>
                 ) : (
                   client.pastSessions.map((booking) => (
                     <div
@@ -970,9 +931,7 @@ export default function ClientDetailsPage() {
                       className="rounded-xl border border-white/10 p-4"
                     >
                       <p className="font-semibold">
-                        {formatBookingDate(
-                          booking.startAt
-                        )}
+                        {formatBookingDate(booking.startAt)}
                       </p>
 
                       {booking.workoutTemplate ? (
@@ -988,9 +947,7 @@ export default function ClientDetailsPage() {
 
                       <div className="mt-4 space-y-3">
                         <select
-                          value={
-                            selectedWorkouts[booking.id] || ''
-                          }
+                          value={selectedWorkouts[booking.id] || ''}
                           onChange={(e) =>
                             setSelectedWorkouts((prev) => ({
                               ...prev,
@@ -999,15 +956,10 @@ export default function ClientDetailsPage() {
                           }
                           className="w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3"
                         >
-                          <option value="">
-                            No workout
-                          </option>
+                          <option value="">No workout</option>
 
                           {workouts.map((workout) => (
-                            <option
-                              key={workout.id}
-                              value={workout.id}
-                            >
+                            <option key={workout.id} value={workout.id}>
                               {workout.name} ({workout.type})
                             </option>
                           ))}
@@ -1016,12 +968,8 @@ export default function ClientDetailsPage() {
                         <Button
                           size="default"
                           className="w-full"
-                          disabled={
-                            workoutSavingId === booking.id
-                          }
-                          onClick={() =>
-                            assignWorkout(booking.id)
-                          }
+                          disabled={workoutSavingId === booking.id}
+                          onClick={() => assignWorkout(booking.id)}
                         >
                           {workoutSavingId === booking.id
                             ? 'Saving...'
@@ -1035,29 +983,21 @@ export default function ClientDetailsPage() {
                             Results Recorded
                           </p>
 
-                          {booking.workoutLog.exercises.map(
-                            (exercise) => (
-                              <p
-                                key={exercise.id}
-                                className="text-sm text-slate-300"
-                              >
-                                {exercise.name}
-                                {exercise.weight
-                                  ? ` • ${exercise.weight}kg`
-                                  : ''}
-                                {exercise.reps
-                                  ? ` x ${exercise.reps}`
-                                  : ''}
-                              </p>
-                            )
-                          )}
+                          {booking.workoutLog.exercises.map((exercise) => (
+                            <p
+                              key={exercise.id}
+                              className="text-sm text-slate-300"
+                            >
+                              {exercise.name}
+                              {exercise.weight ? ` • ${exercise.weight}kg` : ''}
+                              {exercise.reps ? ` x ${exercise.reps}` : ''}
+                            </p>
+                          ))}
                         </div>
                       ) : booking.workoutTemplate ? (
                         <Button
                           className="mt-4 w-full sm:w-auto"
-                          onClick={() =>
-                            openWorkoutLogModal(booking)
-                          }
+                          onClick={() => openWorkoutLogModal(booking)}
                         >
                           Record Results
                         </Button>
@@ -1074,165 +1014,216 @@ export default function ClientDetailsPage() {
           </div>
         </>
       )}
-    {showDeleteConfirm && (
-      <div className="fixed inset-0 z-[99999] flex items-end justify-center bg-black/70 p-4 md:items-center">
-        <Card className="w-full max-w-md p-5 md:p-6">
-          <h2 className="text-xl font-semibold">
-            Delete Client
-          </h2>
 
-          <p className="mt-4 text-slate-400">
-            This will permanently remove the
-            client, bookings, packages and
-            history.
-          </p>
+      {showEditName && (
+        <div className="fixed inset-0 z-[99999] flex items-end justify-center bg-black/70 p-4 md:items-center">
+          <Card className="w-full max-w-md p-5 md:p-6">
+            <h2 className="text-xl font-semibold">Edit Client Name</h2>
 
-          <div className="mt-6 grid grid-cols-2 gap-3">
-            <Button
-              variant="ghost"
-              className="flex-1"
-              onClick={() =>
-                setShowDeleteConfirm(false)
-              }
-            >
-              Cancel
-            </Button>
+            <div className="mt-5 space-y-3">
+              <Input
+                placeholder="First name"
+                value={editFirstName}
+                onChange={(e) => setEditFirstName(e.target.value)}
+              />
 
-            <Button
-              variant="ghost"
-              className="flex-1"
-              disabled={deletingClient}
-              onClick={deleteClient}
-            >
-              {deletingClient
-                ? 'Deleting...'
-                : 'Delete Client'}
-            </Button>
-          </div>
-        </Card>
-      </div>
-    )}
-    {showAssignConfirm && selectedPackage && (
-      <div className="fixed inset-0 z-[99999] flex items-end justify-center bg-black/70 p-4 md:items-center">
-        <Card className="w-full max-w-md p-5 md:p-6">
-          <h2 className="text-xl font-semibold">
-            Assign Package
-          </h2>
+              <Input
+                placeholder="Last name"
+                value={editLastName}
+                onChange={(e) => setEditLastName(e.target.value)}
+              />
+            </div>
 
-          <div className="mt-5 space-y-3 text-slate-300">
-            <p>
-              <span className="text-slate-400">
-                Client:
-              </span>{' '}
-              {client?.user?.firstName}{' '}
-              {client?.user?.lastName}
+            <div className="mt-6 grid grid-cols-2 gap-3">
+              <Button
+                variant="ghost"
+                className="flex-1"
+                onClick={() => setShowEditName(false)}
+              >
+                Cancel
+              </Button>
+
+              <Button
+                className="flex-1"
+                disabled={
+                  savingName || !editFirstName.trim() || !editLastName.trim()
+                }
+                onClick={saveName}
+              >
+                {savingName ? 'Saving...' : 'Save'}
+              </Button>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {showChangeConfirm && activePackage && targetPackage && (
+        <div className="fixed inset-0 z-[99999] flex items-end justify-center bg-black/70 p-4 md:items-center">
+          <Card className="w-full max-w-md p-5 md:p-6">
+            <h2 className="text-xl font-semibold">Change Package</h2>
+
+            <div className="mt-5 space-y-3 text-slate-300">
+              <p>
+                <span className="text-slate-400">Client:</span>{' '}
+                {client?.user?.firstName} {client?.user?.lastName}
+              </p>
+
+              <p>
+                <span className="text-slate-400">From:</span>{' '}
+                {activePackage.package.name}
+              </p>
+
+              <p>
+                <span className="text-slate-400">To:</span> {targetPackage.name}
+              </p>
+            </div>
+
+            <p className="mt-4 text-sm text-slate-400">
+              Remaining sessions will be recalculated:{' '}
+              {targetPackage.sessionCount} minus sessions already used.
             </p>
 
-            <p>
-              <span className="text-slate-400">
-                Package:
-              </span>{' '}
-              {selectedPackage.name}
+            <div className="mt-6 grid grid-cols-2 gap-3">
+              <Button
+                variant="ghost"
+                className="flex-1"
+                onClick={() => setShowChangeConfirm(false)}
+              >
+                Cancel
+              </Button>
+
+              <Button
+                className="flex-1"
+                disabled={changingPackage}
+                onClick={changePackage}
+              >
+                {changingPackage ? 'Saving...' : 'Confirm Change'}
+              </Button>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {showDeleteConfirm && (
+        <div className="fixed inset-0 z-[99999] flex items-end justify-center bg-black/70 p-4 md:items-center">
+          <Card className="w-full max-w-md p-5 md:p-6">
+            <h2 className="text-xl font-semibold">Delete Client</h2>
+
+            <p className="mt-4 text-slate-400">
+              This will permanently remove the client, bookings, packages and
+              history.
             </p>
-          </div>
 
-          <div className="mt-6 grid grid-cols-2 gap-3">
-            <Button
-              variant="ghost"
-              className="flex-1"
-              onClick={() => {
-                setShowAssignConfirm(false);
-                setSelectedPackage(null);
-              }}
-            >
-              Cancel
-            </Button>
+            <div className="mt-6 grid grid-cols-2 gap-3">
+              <Button
+                variant="ghost"
+                className="flex-1"
+                onClick={() => setShowDeleteConfirm(false)}
+              >
+                Cancel
+              </Button>
 
-            <Button
-              className="flex-1"
-              disabled={assigning}
-              onClick={assignPackage}
-            >
-              {assigning
-                ? 'Assigning...'
-                : 'Confirm Assignment'}
-            </Button>
-          </div>
-        </Card>
-      </div>
-    )}
-    {showWorkoutLogModal &&
-      selectedBookingForLog && (
+              <Button
+                variant="ghost"
+                className="flex-1"
+                disabled={deletingClient}
+                onClick={deleteClient}
+              >
+                {deletingClient ? 'Deleting...' : 'Delete Client'}
+              </Button>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {showAssignConfirm && selectedPackage && (
+        <div className="fixed inset-0 z-[99999] flex items-end justify-center bg-black/70 p-4 md:items-center">
+          <Card className="w-full max-w-md p-5 md:p-6">
+            <h2 className="text-xl font-semibold">Assign Package</h2>
+
+            <div className="mt-5 space-y-3 text-slate-300">
+              <p>
+                <span className="text-slate-400">Client:</span>{' '}
+                {client?.user?.firstName} {client?.user?.lastName}
+              </p>
+
+              <p>
+                <span className="text-slate-400">Package:</span>{' '}
+                {selectedPackage.name}
+              </p>
+            </div>
+
+            <div className="mt-6 grid grid-cols-2 gap-3">
+              <Button
+                variant="ghost"
+                className="flex-1"
+                onClick={() => {
+                  setShowAssignConfirm(false);
+                  setSelectedPackage(null);
+                }}
+              >
+                Cancel
+              </Button>
+
+              <Button
+                className="flex-1"
+                disabled={assigning}
+                onClick={assignPackage}
+              >
+                {assigning ? 'Assigning...' : 'Confirm Assignment'}
+              </Button>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {showWorkoutLogModal && selectedBookingForLog && (
         <div className="fixed inset-0 z-[99999] flex items-end justify-center bg-black/70 p-4 md:items-center">
           <Card className="max-h-[85vh] w-full max-w-2xl overflow-y-auto p-5 md:p-6">
-            <h2 className="text-xl font-semibold">
-              Workout Results
-            </h2>
+            <h2 className="text-xl font-semibold">Workout Results</h2>
 
             <div className="mt-6 space-y-4">
-              {exerciseLogs.map(
-                (exercise, index) => (
-                  <div
-                    key={index}
-                    className="rounded-xl border border-white/10 p-4"
-                  >
-                    <p className="mb-3 font-medium">
-                      {exercise.name}
-                    </p>
+              {exerciseLogs.map((exercise, index) => (
+                <div
+                  key={index}
+                  className="rounded-xl border border-white/10 p-4"
+                >
+                  <p className="mb-3 font-medium">{exercise.name}</p>
 
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <input
-                        placeholder="Weight (kg)"
-                        value={
-                          exercise.weight || ''
-                        }
-                        onChange={(e) => {
-                          const copy = [
-                            ...exerciseLogs,
-                          ];
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <input
+                      placeholder="Weight (kg)"
+                      value={exercise.weight || ''}
+                      onChange={(e) => {
+                        const copy = [...exerciseLogs];
 
-                          copy[index].weight =
-                            e.target.value;
+                        copy[index].weight = e.target.value;
 
-                          setExerciseLogs(
-                            copy
-                          );
-                        }}
-                        className="rounded-xl border border-white/10 bg-black/20 px-4 py-3"
-                      />
+                        setExerciseLogs(copy);
+                      }}
+                      className="rounded-xl border border-white/10 bg-black/20 px-4 py-3"
+                    />
 
-                      <input
-                        placeholder="Reps"
-                        value={
-                          exercise.reps || ''
-                        }
-                        onChange={(e) => {
-                          const copy = [
-                            ...exerciseLogs,
-                          ];
+                    <input
+                      placeholder="Reps"
+                      value={exercise.reps || ''}
+                      onChange={(e) => {
+                        const copy = [...exerciseLogs];
 
-                          copy[index].reps =
-                            e.target.value;
+                        copy[index].reps = e.target.value;
 
-                          setExerciseLogs(
-                            copy
-                          );
-                        }}
-                        className="rounded-xl border border-white/10 bg-black/20 px-4 py-3"
-                      />
-                    </div>
+                        setExerciseLogs(copy);
+                      }}
+                      className="rounded-xl border border-white/10 bg-black/20 px-4 py-3"
+                    />
                   </div>
-                )
-              )}
+                </div>
+              ))}
 
               <textarea
                 placeholder="Session notes..."
                 value={workoutLogNotes}
-                onChange={(e) =>
-                  setWorkoutLogNotes(
-                    e.target.value
-                  )
-                }
+                onChange={(e) => setWorkoutLogNotes(e.target.value)}
                 className="min-h-[120px] w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3"
               />
 
@@ -1240,33 +1231,23 @@ export default function ClientDetailsPage() {
                 <Button
                   variant="ghost"
                   className="flex-1"
-                  onClick={() =>
-                    setShowWorkoutLogModal(
-                      false
-                    )
-                  }
+                  onClick={() => setShowWorkoutLogModal(false)}
                 >
                   Cancel
                 </Button>
 
                 <Button
                   className="flex-1"
-                  disabled={
-                    savingWorkoutLog
-                  }
-                  onClick={
-                    saveWorkoutLog
-                  }
+                  disabled={savingWorkoutLog}
+                  onClick={saveWorkoutLog}
                 >
-                  {savingWorkoutLog
-                    ? 'Saving...'
-                    : 'Save Results'}
+                  {savingWorkoutLog ? 'Saving...' : 'Save Results'}
                 </Button>
               </div>
             </div>
           </Card>
         </div>
-    )}
+      )}
     </TrainerLayout>
   );
 }

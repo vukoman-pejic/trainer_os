@@ -211,3 +211,9 @@ model Notification {
 
   booking Booking? @relation(fields: [bookingId], references: [id])
 }
+
+model BlockedSlot {
+  id        String   @id @default(uuid())
+  startAt   DateTime @unique
+  createdAt DateTime @default(now())
+}
